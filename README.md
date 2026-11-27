@@ -1,62 +1,89 @@
-# Wallmax
+<div align="center">
 
-Live-Wallpaper für Windows, gebaut mit Electron. Schwarz-weißes Design, Auto-Update über GitHub Releases.
+# WALLMAX
 
-## Starten (Entwicklung)
-```
-npm install
-npm start
-```
+### Your Desktop. Your Style.
 
-## Exe bauen
-```
-npm run build
-```
-Die Datei `wallmax-setup.exe` liegt danach im Ordner `dist/`.
+A modern live wallpaper application for Windows.
 
-## Veröffentlichen mit Auto-Update
-1. GitHub-Repo `wallmax` anlegen (öffentlich). In `package.json` unter `build.publish` steht als Besitzer `maxihihi`, ändere das, falls dein GitHub-Name anders ist.
-2. Datei `.env` anlegen (Vorlage: `.env.example`) mit `GH_TOKEN=dein_token`.
-3. Version in der `package.json` hochzählen.
-4. `npm run release`
+[![Platform](https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square)](https://www.microsoft.com/windows)
+[![Electron](https://img.shields.io/badge/Powered%20by-Electron-47848F?style=flat-square)](https://www.electronjs.org/)
+[![License](https://img.shields.io/badge/License-Proprietary-black?style=flat-square)]()
 
-## Discord (fest eingebaut)
-In `src/main/config.js` stehen der Server-Link (`DISCORD_INVITE`) und die Application-ID (`DISCORD_CLIENT_ID`). Nutzer können beides nicht ändern. Solange die ID leer ist, bleibt der Discord-Status aus.
+**Developed by [Maxihihi](https://github.com/Maxihihi)**
 
-## Cursor
-Der Tab „Cursor“ hat zwei Teile: Effekte um den Mauszeiger (ein unsichtbares Fenster über dem Desktop) und ein Pixel-Editor für eigene Windows-Mauszeiger (auch animiert). Beim Beenden stellt Wallmax den Windows-Standard wieder her.
+</div>
 
-## Anleitung für Worker und Bot
-Siehe `ANLEITUNG.md`.
+---
 
-## Ordner
-- `src/main` Hauptprozess (Fenster, Tray, Updates, Discord, Windows-Schnittstelle)
-- `src/ui` Oberfläche
-- `src/wallpaper` Wallpaper-Fenster (Bild, Video, HTML, Audio, Uhr)
-- `assets` Logo und Tray-Icon, `build/icon.ico` App-Icon
+## About Wallmax
 
-## Probleme?
-Einstellungen → Erweitert:
-- **Diagnose**: zeigt Windows-Version, Aufbau des Desktops und das Ergebnis des Anhängens. Mit "Kopieren" kannst du den Text weitergeben.
-- **Methode für den Desktop-Hintergrund**: Automatisch, Klassisch (Windows 10 / 11 bis 23H2) oder Raised Desktop (Windows 11 24H2 und neuer).
-- **Kompatibilitätsmodus**: schaltet die Grafikbeschleunigung aus (danach Wallmax neu starten).
-- **Protokolldatei**: enthält alle Fehler der App.
+Wallmax is a modern live wallpaper application for Windows, built with Electron.
 
-## .wallmax-Dateien
-In der Bibliothek exportiert das Pfeil-Symbol am Wallpaper eine `name.wallmax`-Datei. Importieren geht über „Hinzufügen“, per Drag & Drop oder per Doppelklick auf die Datei (in der installierten Version). Bei HTML-Wallpapern wird nur die eine HTML-Datei mitgenommen, keine weiteren Bilder oder Skripte.
+It combines a minimal black-and-white interface with powerful desktop customization features.
 
-## Entdecken (Wallhaven)
-Der Bereich „Entdecken“ durchsucht Wallhaven ohne Konto und ohne Key. Es werden nur jugendfreie Bilder angezeigt. Heruntergeladene Bilder landen in der Bibliothek und lassen sich nicht als .wallmax exportieren.
+Wallmax is designed to make your desktop more personal, interactive and unique.
 
-## Discord-Status (Rich Presence)
-In `src/main/config.js` stehen Server-Link, Download-Link und Application-ID. Für Bilder im Status lädst du im Discord Developer Portal unter Rich Presence, Art Assets drei Bilder hoch (Dateien aus `discord-assets.zip`): `wallmax` (großes Bild), `play` und `pause` (kleine Symbole). Der Name der Discord-App erscheint als „Spielt ...“. Die Buttons sehen nur andere, dein eigener Client zeigt sie dir nicht.
+## Features
 
-## HTML-Wallpaper und die Maus
-Wallmax schickt die Mausposition an HTML-Wallpaper:
-```js
-window.addEventListener('message', (e) => {
-  if (e.data && e.data.wallmax === 'mouse') {
-    // e.data.x und e.data.y gehen von 0 bis 1, e.data.w und e.data.h sind die Bildschirmgröße
-  }
-});
-```
+### Live Wallpapers
+- Image wallpapers
+- Video wallpapers
+- HTML wallpapers
+- Audio support
+- Integrated clock
+
+### Wallpaper Library
+- Manage your wallpapers
+- Import and export `.wallmax` files
+- Drag & Drop support
+- Custom wallpaper collections
+
+### Cursor Customization
+- Mouse cursor effects
+- Custom cursor editor
+- Pixel-based cursor creation
+- Animated cursors
+- Automatic Windows cursor restoration
+
+### Discover
+- Browse wallpapers through Wallhaven
+- No account required
+- No API key required
+- Safe-for-work image browsing
+
+### Discord Rich Presence
+- Integrated Discord status
+- Custom application artwork
+- Playback status
+- Discord server integration
+
+### Automatic Updates
+- GitHub Releases integration
+- Automatic update checks
+- Built-in update system
+
+---
+
+## Installation
+
+Download the latest Wallmax installer from GitHub Releases.
+
+**[Download Wallmax](https://github.com/Maxihihi/wallmax/releases)**
+
+Run the installer and follow the instructions.
+
+## Development
+
+### Requirements
+
+- Node.js
+- npm
+- Windows 10 / Windows 11
+- Git
+
+### Clone Repository
+
+```bash
+git clone https://github.com/Maxihihi/wallmax.git
+cd wallmax
