@@ -1,0 +1,1419 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let S = null;                // Zustand vom Hauptprozess
+let page = 'library';
+let filter = 'all';
+let query = '';
+let pending = {};
+let pendingTimer = null;
+
+// ------------------------------------------------------------------ Icons
+const fl = (d) => `<svg viewBox="0 0 24 24" class="fl"><path d="${d}"/></svg>`;
+const ln = (d) => `<svg viewBox="0 0 24 24" class="ln">${d}</svg>`;
+const ICON = {
+  prev: fl('M7 6h2v12H7zM20 6v12L10 12z'),
+  next: fl('M15 6h2v12h-2zM4 6l10 6L4 18z'),
+  play: fl('M7 5v14l12-7z'),
+  pause: fl('M7 5h4v14H7zM13 5h4v14h-4z'),
+  vol: fl('M4 9v6h4l5 4V5L8 9zM16 9.5a4 4 0 010 5M18.5 7a7.5 7.5 0 010 10'),
+  mute: ln('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
+  star: fl('M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z'),
+  edit: ln('<path d="M4 20h4L19 9l-4-4L4 16z"/>'),
+  share: ln('<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 14v5h14v-5"/>'),
+  cursor: ln('<path d="M5 3l14 8-6 2-3 6z"/>'),
+  widget: ln('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="4" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/><rect x="4" y="14" width="7" height="6" rx="1.5"/>'),
+  search: ln('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'),
+  down: ln('<path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 19h14"/>'),
+  link: ln('<path d="M14 5h5v5M19 5l-8 8"/><path d="M17 14v4a1 1 0 01-1 1H6a1 1 0 01-1-1V8a1 1 0 011-1h4"/>'),
+  check: ln('<path d="M5 12l5 5 9-10"/>'),
+  trash: ln('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),
+  grid: ln('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
+  look: ln('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
+  auto: ln('<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>'),
+  gear: ln('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'),
+  image: ln('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/>'),
+  video: ln('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>'),
+  audio: ln('<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="16" r="2.2"/>'),
+  html: ln('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>')
+};
+const TYPE_LABEL = { image: 'Bild', gif: 'GIF', video: 'Video', audio: 'Audio', html: 'HTML' };
+const TYPE_ICON = { image: 'image', gif: 'image', video: 'video', audio: 'audio', html: 'html' };
+const BUILTIN_FONTS = ['Segoe UI', 'Bahnschrift', 'Cascadia Mono', 'Consolas', 'Arial Black', 'Impact', 'Georgia', 'Trebuchet MS', 'Verdana', 'Courier New', 'Times New Roman'];
+
+// ---------------------------------------------------------------- Helfer
+function getPath(o, p) { return p.split('.').reduce((a, k) => (a == null ? a : a[k]), o); }
+function setPath(o, p, v) {
+  const keys = p.split('.');
+  const last = keys.pop();
+  const t = keys.reduce((a, k) => a[k], o);
+  t[last] = v;
+}
+function nested(p, v) {
+  const keys = p.split('.');
+  const out = {};
+  let cur = out;
+  keys.forEach((k, i) => { if (i === keys.length - 1) cur[k] = v; else { cur[k] = {}; cur = cur[k]; } });
+  return out;
+}
+function mergeInto(t, s) {
+  for (const k of Object.keys(s)) {
+    if (s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && t[k] && typeof t[k] === 'object') mergeInto(t[k], s[k]);
+    else t[k] = s[k];
+  }
+}
+function queue(patch) {
+  mergeInto(pending, patch);
+  clearTimeout(pendingTimer);
+  pendingTimer = setTimeout(() => {
+    const p = pending;
+    pending = {};
+    pendingTimer = null;
+    window.wm.setSettings(p);
+  }, 120);
+}
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function askDialog(message, value, withInput) {
+  return new Promise((resolve) => {
+    const dlg = $('#dlg');
+    const input = $('#dlg-input');
+    $('#dlg-msg').textContent = message;
+    input.style.display = withInput ? '' : 'none';
+    input.value = value || '';
+    const done = (v) => { dlg.close(); $('#dlg-ok').onclick = null; $('#dlg-cancel').onclick = null; resolve(v); };
+    $('#dlg-ok').onclick = () => done(withInput ? input.value.trim() : true);
+    $('#dlg-cancel').onclick = () => done(null);
+    dlg.oncancel = () => resolve(null);
+    dlg.showModal();
+    if (withInput) { input.focus(); input.select(); }
+  });
+}
+
+// ------------------------------------------------------- Bausteine für Seiten
+const sw = (path, label, hint, rerender) => `
+  <div class="row"><div class="lbl">${label}${hint ? `<div class="hint">${hint}</div>` : ''}</div>
+  <label class="switch"><input type="checkbox" data-set="${path}" data-kind="bool"${rerender ? ' data-rerender="1"' : ''} ${getPath(S.settings, path) ? 'checked' : ''}><span></span></label></div>`;
+
+const rng = (path, label, min, max, step, unit, hint) => {
+  const v = getPath(S.settings, path);
+  return `<div class="row"><div class="lbl">${label}${hint ? `<div class="hint">${hint}</div>` : ''}</div>
+  <div class="ctl"><input type="range" min="${min}" max="${max}" step="${step}" value="${v}" data-set="${path}" data-kind="num" data-unit="${unit}">
+  <span class="val" id="out-${path.replace(/\./g, '-')}">${v}${unit}</span></div></div>`;
+};
+
+const sel = (path, label, options, hint, rerender) => {
+  const v = getPath(S.settings, path);
+  return `<div class="row"><div class="lbl">${label}${hint ? `<div class="hint">${hint}</div>` : ''}</div>
+  <select data-set="${path}" data-kind="str"${rerender ? ' data-rerender="1"' : ''}>${options.map(([val, text]) => `<option value="${esc(val)}"${String(v) === String(val) ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
+};
+
+const txt = (path, label, hint, ph, cls) => `
+  <div class="row"><div class="lbl">${label}${hint ? `<div class="hint">${hint}</div>` : ''}</div>
+  <input type="text" class="${cls || 'wide'}" data-set="${path}" data-kind="str" value="${esc(getPath(S.settings, path))}" placeholder="${esc(ph || '')}" spellcheck="false"></div>`;
+
+const seg = (action, items, current) => `<div class="seg">${items.map(([v, t]) => `<button data-act="${action}" data-v="${v}" class="${current === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+
+// ----------------------------------------------------------------- Seiten
+function pageLibrary() {
+  const filters = [['all', 'Alle'], ['image', 'Bilder'], ['video', 'Videos'], ['gif', 'GIFs'], ['html', 'HTML'], ['audio', 'Audio'], ['fav', 'Favoriten']];
+  const list = S.library.filter((i) => (filter === 'all' || (filter === 'fav' ? i.fav : i.type === filter)) && i.name.toLowerCase().includes(query.toLowerCase()));
+  let body;
+  if (!S.library.length) {
+    body = `<div class="empty"><b>Noch keine Wallpaper</b>Zieh Bilder, Videos, GIFs, HTML-Seiten, MP3s oder .wallmax-Dateien in dieses Fenster, oder klick auf „Hinzufügen“.</div>`;
+  } else if (!list.length) {
+    body = `<div class="empty"><b>Nichts gefunden</b>Passe den Filter oder die Suche an.</div>`;
+  } else {
+    body = `<div class="grid">${list.map((i) => {
+      const src = i.thumb || (i.type === 'image' || i.type === 'gif' ? i.url : null);
+      const thumb = src ? `<img src="${esc(src)}" alt="" loading="lazy" data-thumb="${i.id}">` : ICON[TYPE_ICON[i.type]];
+      return `<div class="card${S.current.default === i.id ? ' on' : ''}${i.missing ? ' missing' : ''}" data-act="apply" data-id="${i.id}" tabindex="0">
+        <div class="thumb" data-tid="${i.id}">${thumb}</div>
+        ${i.fav ? `<div class="favdot">${ICON.star}</div>` : ''}
+        <div class="cardbtns">
+          <button class="fav${i.fav ? ' on' : ''}" data-act="fav" data-id="${i.id}" aria-label="Favorit">${ICON.star}</button>
+          ${i.wh ? `<button data-act="whopen" data-wid="${i.wh}" aria-label="Auf Wallhaven ansehen">${ICON.link}</button>` : `<button data-act="export" data-id="${i.id}" aria-label="Exportieren"${i.missing ? ' disabled' : ''}>${ICON.share}</button>`}
+          <button data-act="rename" data-id="${i.id}" aria-label="Umbenennen">${ICON.edit}</button>
+          <button data-act="remove" data-id="${i.id}" aria-label="Entfernen">${ICON.trash}</button>
+        </div>
+        <div class="meta"><span class="name" title="${esc(i.name)}">${esc(i.name)}</span><span class="type">${i.missing ? 'fehlt' : (i.wh ? 'Wallhaven' : TYPE_LABEL[i.type])}</span></div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+  return `<h1>Bibliothek</h1><p class="sub">${S.library.length} Wallpaper. Klick auf ein Wallpaper, um es zu aktivieren. Mit dem Pfeil-Symbol exportierst du es als <code>.wallmax</code>-Datei, solche Dateien kannst du über „Hinzufügen“ oder per Drag &amp; Drop importieren.</p>
+  <div class="toolbar">
+    <button class="btn primary" data-act="add">Hinzufügen</button>
+    <div class="chips">${filters.map(([v, t]) => `<button class="chip${filter === v ? ' on' : ''}" data-act="filter" data-v="${v}">${t}</button>`).join('')}</div>
+    <span class="grow"></span>
+    <input type="search" id="search" placeholder="Suchen" value="${esc(query)}" style="width:180px">
+  </div>${body}`;
+}
+
+function pageLook() {
+  const s = S.settings;
+  const c = s.clock;
+  const posBtns = Object.entries(CLOCK_PRESETS).map(([p, [px, py]]) => `<button data-act="clockpos" data-v="${p}" class="${Math.round(c.x) === px && Math.round(c.y) === py ? 'on' : ''}" aria-label="Position ${p}"></button>`).join('');
+  const prim = S.displays.find((d) => d.primary) || S.displays[0];
+  const aspect = prim ? `${prim.w} / ${prim.h}` : '16 / 9';
+  const curItem = S.library.find((i) => i.id === S.current.default);
+  const bgSrc = curItem && (curItem.thumb || (curItem.type === 'image' || curItem.type === 'gif' ? curItem.url : null));
+  const fontOpts = [...BUILTIN_FONTS, ...S.fonts.map((f) => f.name)].map((n) => [n, n]);
+  const customFonts = S.fonts.length
+    ? S.fonts.map((f) => `<div class="row"><div class="lbl">${esc(f.name)}</div><button class="btn small danger" data-act="fontRemove" data-name="${esc(f.name)}">Entfernen</button></div>`).join('')
+    : '';
+  const monOpts = [['all', 'Auf allen Monitoren'], ['primary', 'Nur auf dem Hauptmonitor'], ...S.displays.map((d, n) => [String(d.id), 'Nur auf Monitor ' + (n + 1)])];
+  const clockRows = c.enabled ? `
+    <div class="row"><div class="lbl">Anzeige</div>${seg('clockshow', [['both', 'Uhrzeit und Datum'], ['time', 'Nur Uhrzeit'], ['date', 'Nur Datum']], c.show)}</div>
+    ${S.displays.length > 1 ? sel('clock.monitor', 'Monitore', monOpts, 'Auf welchem Bildschirm Uhrzeit und Datum erscheinen.') : ''}
+    ${sel('clock.lang', 'Sprache', [['de', 'Deutsch'], ['en', 'English']])}
+    ${sw('clock.h24', '24-Stunden-Format')}
+    ${sw('clock.seconds', 'Sekunden anzeigen', 'Im Sparmodus werden Sekunden ausgeblendet.')}
+    ${sel('clock.dateFormat', 'Datumsformat', [['long', 'Ausgeschrieben (Samstag, 14. November 2026)'], ['short', 'Kurz (14.11.2026)']])}
+    <div class="row"><div class="lbl">Position<div class="hint">Zieh die Uhr in der Vorschau an die gewünschte Stelle. Mit den Pfeiltasten verschiebst du sie fein, mit Umschalt grob.</div></div><div class="posgrid">${posBtns}</div></div>
+    <div class="stagewrap"><div class="stage" id="clockstage" style="aspect-ratio:${aspect}">
+      ${bgSrc ? `<div class="stagebg" style="background-image:url('${esc(bgSrc)}')"></div>` : ''}
+      <div class="clockprev" id="clockprev" tabindex="0" role="group" aria-label="Uhr, verschiebbar"><div class="t"></div><div class="d"></div></div>
+    </div></div>
+    <div class="row"><div class="lbl">Schriftart</div><div class="ctl">
+      <select data-set="clock.font" data-kind="str">${fontOpts.map(([v, t]) => `<option value="${esc(v)}"${c.font === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <button class="btn" data-act="fontAdd">Eigene hinzufügen</button></div></div>
+    ${sel('clock.weight', 'Schriftstärke', [['200', 'Dünn'], ['300', 'Leicht'], ['400', 'Normal'], ['600', 'Halbfett'], ['800', 'Fett']])}
+    ${rng('clock.size', 'Größe', 30, 400, 2, '')}
+    <div class="row"><div class="lbl">Farbe</div><input type="color" data-set="clock.color" data-kind="str" value="${esc(c.color)}"></div>
+    ${rng('clock.opacity', 'Deckkraft', 10, 100, 1, '%')}
+    ${sw('clock.shadow', 'Schatten', 'Macht die Schrift auf hellen Hintergründen lesbarer.')}
+    ` : '';
+  return `<h1>Anzeige</h1><p class="sub">So sieht dein Wallpaper aus.</p>
+  <h2>Ton</h2><div class="panel">
+    ${rng('volume', 'Lautstärke', 0, 100, 1, '%', 'Gilt für Video- und Audio-Wallpaper. HTML-Wallpaper steuern ihren Ton selbst.')}
+    ${sw('muted', 'Stumm')}
+    ${sw('loop', 'Wiederholen', 'Video und Audio starten am Ende von vorn.')}
+  </div>
+  <h2>Bildanpassung</h2><div class="panel"><div class="row"><div class="lbl">Bild und Video einpassen</div>${seg('fit', [['cover', 'Füllen'], ['contain', 'Anpassen'], ['fill', 'Strecken']], s.fit)}</div></div>
+  <h2>Filter</h2><div class="panel">
+    ${sw('filters.gray', 'Schwarz-Weiß')}
+    ${rng('filters.blur', 'Unschärfe', 0, 20, 1, ' px')}
+    ${rng('filters.brightness', 'Helligkeit', 30, 150, 1, '%')}
+    ${rng('filters.contrast', 'Kontrast', 50, 150, 1, '%')}
+    ${rng('filters.vignette', 'Vignette', 0, 100, 1, '%', 'Dunkelt die Ränder ab.')}
+  </div>
+  <p class="sub" style="margin-top:8px">Mit Filtern, Effekten, Uhr oder Widgets läuft ein Bild als Wallpaper-Fenster statt als normales Windows-Hintergrundbild und braucht dadurch etwas mehr Speicher.</p>
+  <h2>Effekte</h2><div class="panel">
+    ${sw('fx.rain', 'Regen')}
+    ${sw('fx.snow', 'Schnee')}
+    ${sw('fx.stars', 'Sterne')}
+    ${sw('fx.grain', 'Filmkorn')}
+    ${sw('fx.scanlines', 'Scanlines')}
+    ${sw('fx.glitch', 'Glitch', 'Kurze Bildstörungen in zufälligen Abständen.')}
+    ${rng('fx.intensity', 'Stärke', 10, 100, 1, '%', 'Mehr Teilchen und häufigerer Glitch.')}
+  </div>
+  <p class="sub" style="margin-top:8px">Effekte brauchen etwas Grafikleistung und pausieren wie das Wallpaper. Im Sparmodus sind Regen, Schnee, Sterne und Glitch aus.</p>
+  <h2>Maus</h2><div class="panel">
+    ${sw('mouse.parallax', 'Parallax: Das Wallpaper bewegt sich leicht mit der Maus', 'Für Bilder, GIFs und Videos.')}
+    ${rng('mouse.strength', 'Stärke', 5, 100, 1, '%')}
+    ${sw('mouse.html', 'Mausposition an HTML-Wallpaper senden', 'Die Seite bekommt Nachrichten der Form { wallmax: "mouse", x, y, w, h } (x und y von 0 bis 1) über window.addEventListener("message", ...).')}
+  </div>
+  <h2>Uhrzeit und Datum</h2><div class="panel">
+    ${sw('clock.enabled', 'Auf dem Wallpaper anzeigen', '', true)}${clockRows}
+    ${customFonts}
+  </div>`;
+}
+
+const CITIES = [['berlin', 'Berlin', 52.52, 13.405], ['hamburg', 'Hamburg', 53.551, 9.994], ['muenchen', 'München', 48.137, 11.575], ['koeln', 'Köln', 50.938, 6.96],
+  ['frankfurt', 'Frankfurt am Main', 50.11, 8.682], ['stuttgart', 'Stuttgart', 48.776, 9.183], ['duesseldorf', 'Düsseldorf', 51.228, 6.774], ['leipzig', 'Leipzig', 51.34, 12.375],
+  ['dresden', 'Dresden', 51.05, 13.738], ['hannover', 'Hannover', 52.376, 9.732], ['bremen', 'Bremen', 53.079, 8.802], ['nuernberg', 'Nürnberg', 49.452, 11.077],
+  ['dortmund', 'Dortmund', 51.514, 7.468], ['essen', 'Essen', 51.456, 7.012], ['wolfsburg', 'Wolfsburg', 52.423, 10.787], ['wien', 'Wien', 48.208, 16.373], ['zuerich', 'Zürich', 47.377, 8.541]];
+
+const wallSelect = (path, label) => {
+  const v = getPath(S.settings, path);
+  return `<div class="row"><div class="lbl">${label}</div><select data-set="${path}" data-kind="str"><option value="">Kein Wallpaper</option>${S.library.map((i) => `<option value="${i.id}"${v === i.id ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></div>`;
+};
+
+function pageAuto() {
+  const s = S.settings;
+  const items = S.library.map((i) => [i.id, i.name]);
+  const rules = s.schedule.rules.map((r, n) => `
+    <div class="rule">
+      <span>Von</span><input type="time" data-rule="${n}:from" value="${esc(r.from)}">
+      <span>bis</span><input type="time" data-rule="${n}:to" value="${esc(r.to)}">
+      <select data-rule="${n}:wallpaperId">${items.map(([v, t]) => `<option value="${v}"${r.wallpaperId === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <button class="btn small danger" data-act="ruleDel" data-n="${n}">Entfernen</button>
+    </div>`).join('');
+  return `<h1>Automatik</h1><p class="sub">Wallpaper wechseln lassen.</p>
+  <h2>Slideshow</h2><div class="panel">
+    ${sw('slideshow.enabled', 'Wallpaper automatisch wechseln')}
+    ${rng('slideshow.minutes', 'Wechsel alle', 1, 120, 1, ' min')}
+    ${sw('slideshow.shuffle', 'Zufällige Reihenfolge')}
+    ${sel('slideshow.source', 'Aus', [['all', 'Der ganzen Bibliothek'], ['favs', 'Nur Favoriten']])}
+  </div>
+  <h2>Zeitplan</h2><div class="panel">
+    ${sw('schedule.enabled', 'Zeitplan verwenden', 'Während eine Regel passt, wechselt die Slideshow nicht.')}
+    ${rules || ''}
+    <div class="row"><div class="lbl">${S.library.length ? 'Neue Regel' : 'Füge zuerst Wallpaper zur Bibliothek hinzu.'}</div>
+      <button class="btn" data-act="ruleAdd"${S.library.length ? '' : ' disabled'}>Regel hinzufügen</button></div>
+  </div>
+  <h2>Tag und Nacht</h2><div class="panel">
+    ${sw('daynight.enabled', 'Wallpaper nach Tageszeit wechseln', 'Ein aktiver Zeitplan hat Vorrang, die Slideshow pausiert dabei.', true)}
+    ${s.daynight.enabled ? `
+      ${sel('daynight.mode', 'Wechsel nach', [['theme', 'Windows-Design (hell oder dunkel)'], ['sun', 'Sonnenaufgang und Sonnenuntergang']], '', true)}
+      ${wallSelect('daynight.dayId', 'Am Tag (helles Design)')}
+      ${wallSelect('daynight.nightId', 'In der Nacht (dunkles Design)')}
+      <div class="row"><div class="lbl">Jetzt<div class="hint">${s.daynight.mode === 'sun'
+        ? `Sonnenaufgang ${S.sun.sunrise || 'keiner'}, Sonnenuntergang ${S.sun.sunset || 'keiner'}. Gerade ist es ${S.sun.day ? 'Tag' : 'Nacht'}.`
+        : `Windows ist gerade im ${S.themeDark ? 'dunklen' : 'hellen'} Design.`}</div></div></div>` : ''}
+  </div>
+  <h2>Standort</h2><div class="panel">
+    <div class="row"><div class="lbl">Ort<div class="hint">Für die Sonnenzeiten (werden auf deinem PC berechnet) und das Wetter-Widget. Nur beim Wetter-Widget gehen die Koordinaten, auf drei Stellen gerundet, an open-meteo.com.</div></div>
+      <select data-city="1">${CITIES.map(([id, name]) => `<option value="${id}"${s.location.city === id ? ' selected' : ''}>${name}</option>`).join('')}<option value="custom"${s.location.city === 'custom' ? ' selected' : ''}>Eigene Koordinaten</option></select></div>
+    ${s.location.city === 'custom' ? `<div class="row"><div class="lbl">Breitengrad und Längengrad</div><div class="ctl">
+      <input type="number" step="0.001" min="-90" max="90" data-set="location.lat" data-kind="num" value="${s.location.lat}">
+      <input type="number" step="0.001" min="-180" max="180" data-set="location.lon" data-kind="num" value="${s.location.lon}"></div></div>` : ''}
+  </div>`;
+}
+
+const UPDATE_TEXT = {
+  idle: 'Noch nicht geprüft', checking: 'Suche nach Updates …', none: 'Du hast die neueste Version',
+  dev: 'Updates laufen nur in der installierten Version', ready: 'Update bereit'
+};
+
+function pageSettings() {
+  const s = S.settings;
+  const mons = s.perMonitor ? S.displays.map((d) => `
+    <div class="row"><div class="lbl">${esc(d.label)}</div>
+    <select data-mon="${d.id}"><option value="">Kein Wallpaper</option>${S.library.map((i) => `<option value="${i.id}"${(S.current.monitors[d.id] || S.current.default) === i.id ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></div>`).join('') : '';
+  const hk = S.hotkeyErrors.length ? `<div class="row"><div class="lbl" style="color:#ff8a3d">Diese Kürzel konnten nicht registriert werden: ${S.hotkeyErrors.map((k) => ({ next: 'Weiter', prev: 'Zurück', pause: 'Pause', mute: 'Stumm' }[k])).join(', ')}.</div></div>` : '';
+  const dStat = { off: 'Aus', connecting: 'Verbindet …', connected: 'Verbunden', error: 'Nicht verbunden (Discord läuft nicht oder die ID stimmt nicht)' }[S.discord];
+  let upd = UPDATE_TEXT[S.update.state] || '';
+  if (S.update.state === 'downloading') upd = `Lade Version ${esc(S.update.version || '')} (${S.update.percent || 0} %)`;
+  if (S.update.state === 'ready') upd = `Version ${esc(S.update.version || '')} ist bereit`;
+  if (S.update.state === 'error') upd = 'Prüfung fehlgeschlagen: ' + esc(S.update.message || '');
+  return `<h1>Einstellungen</h1><p class="sub">Wallmax ${esc(S.version)}</p>
+  <h2>Spiele und Sparen</h2><div class="panel">
+    ${sel('gameMode', 'Bei Vollbild-Apps und Spielen', [['pause', 'Wallpaper pausieren'], ['mute', 'Nur Ton stummschalten'], ['off', 'Nichts tun']])}
+    ${sw('pauseOnMaximized', 'Pausieren, wenn ein Fenster maximiert ist', 'Spart Leistung, solange du den Desktop nicht siehst.')}
+    ${sw('pauseOnBattery', 'Im Akkubetrieb pausieren')}
+    ${sw('pauseOnLock', 'Bei gesperrtem PC pausieren')}
+    ${sw('saver', 'Sparmodus', 'Pausiert bei maximierten Fenstern, schaltet den Audio-Visualizer aus und blendet Sekunden aus.')}
+  </div>
+  <h2>Start</h2><div class="panel">
+    ${sw('autostart', 'Mit Windows starten', S.packaged ? '' : 'Funktioniert nur in der installierten Version.')}
+    ${sw('startHidden', 'Beim Start im Tray bleiben', 'Das Fenster öffnet sich dann nicht von selbst.')}
+  </div>
+  <h2>Monitore</h2><div class="panel">
+    ${sw('perMonitor', 'Pro Monitor ein eigenes Wallpaper', '', true)}${S.displays.length > 1 ? sw('panorama', 'Ein Wallpaper über alle Monitore (Panorama)', 'Das Bild wird über alle Bildschirme gespannt. Bei Videos können die Monitore leicht auseinanderlaufen.', true) : ''}${mons}
+  </div>
+  <h2>Sperrbildschirm</h2><div class="panel"><div class="row"><div class="lbl">Aktuelles Wallpaper als Sperrbildschirm</div>
+    <button class="btn" data-act="lock">Übernehmen</button></div>
+    <div class="row"><div class="hint">Windows erlaubt dort nur ein Standbild. Bei Videos oder Animationen wird der aktuelle Bildausschnitt verwendet.</div></div></div>
+  <h2>Tastenkürzel</h2><div class="panel">
+    ${sw('hotkeys.enabled', 'Globale Tastenkürzel verwenden')}
+    ${txt('hotkeys.next', 'Nächstes Wallpaper', '', 'Control+Alt+Right', 'wide')}
+    ${txt('hotkeys.prev', 'Vorheriges Wallpaper', '', 'Control+Alt+Left', 'wide')}
+    ${txt('hotkeys.pause', 'Pause und Fortsetzen', '', 'Control+Alt+P', 'wide')}
+    ${txt('hotkeys.mute', 'Stumm', 'Schreibweise zum Beispiel Control+Shift+M', 'Control+Alt+M', 'wide')}
+    ${hk}
+  </div>
+  <h2>Discord</h2><div class="panel">
+    ${S.discordAvailable
+      ? sw('discord.enabled', 'Wallpaper als Discord-Status anzeigen', 'Status: ' + dStat) +
+        (s.discord.enabled ? `${sw('discord.showName', 'Namen des Wallpapers anzeigen', 'Aus: Es steht nur die Art, zum Beispiel „Video-Wallpaper“.')}
+          ${sw('discord.showButtons', 'Buttons „Wallmax herunterladen“ und „Discord-Server“ anzeigen', 'Andere sehen die Buttons, dein eigener Discord-Client zeigt sie dir selbst nicht an.')}
+          <div class="row"><div class="lbl">So sehen es andere<div class="hint">${esc(S.discordPreview.details)}<br>${esc(S.discordPreview.state)}${S.discordPreview.buttons.length ? '<br>Buttons: ' + esc(S.discordPreview.buttons.join(', ')) : ''}</div></div></div>` : '')
+      : `<div class="row"><div class="lbl">Discord-Status<div class="hint">In dieser Version ist der Discord-Status nicht verfügbar.</div></div></div>`}
+    <div class="row"><div class="lbl">Discord-Server öffnen</div><button class="btn" data-act="openDiscord">Öffnen</button></div>
+  </div>
+  <h2>Speicherverbrauch</h2><div class="panel" id="ram"><div class="row"><div class="lbl">Wird gemessen ...</div></div></div>
+  <h2>Updates</h2><div class="panel">
+    <div class="row"><div class="lbl">Was ist neu</div><button class="btn" data-act="news">Anzeigen</button></div>
+    <div class="row"><div class="lbl">${upd}</div><div class="ctl">
+      ${S.update.state === 'ready' ? '<button class="btn primary" data-act="installUpdate">Jetzt neu starten</button>' : '<button class="btn" data-act="checkUpdate">Nach Updates suchen</button>'}</div></div>
+  </div>
+  <h2>Erweitert</h2><div class="panel">
+    ${sel('attachMode', 'Methode für den Desktop-Hintergrund', [['auto', 'Automatisch'], ['workerw', 'Klassisch (Windows 10 und Windows 11 bis 23H2)'], ['raised', 'Raised Desktop (Windows 11 24H2 und neuer)']], 'Ändere das nur, wenn das Wallpaper schwarz bleibt oder nicht erscheint.')}
+    ${sw('compatMode', 'Kompatibilitätsmodus (Grafikbeschleunigung aus)', 'Hilft, wenn das Wallpaper trotz erfolgreichem Anhängen schwarz bleibt. Braucht einen Neustart von Wallmax und mehr CPU bei Videos.')}
+    <div class="row"><div class="lbl">Wallmax neu starten</div><button class="btn" data-act="restart">Neu starten</button></div>
+    <div class="row"><div class="lbl">Diagnose</div><button class="btn" data-act="diag">Anzeigen</button></div>
+    <div class="row"><div class="lbl">Protokolldatei</div><button class="btn" data-act="showLog">Anzeigen</button></div>
+  </div>`;
+}
+
+// ------------------------------------------------------- Entdecken (Wallhaven)
+const SORT_OPTS = [['toplist', 'Toplist'], ['date_added', 'Neueste'], ['favorites', 'Beliebteste'], ['views', 'Meistgesehen'], ['relevance', 'Relevanz'], ['random', 'Zufällig']];
+const RANGE_OPTS = [['1d', 'Letzte 24 Stunden'], ['3d', 'Letzte 3 Tage'], ['1w', 'Letzte Woche'], ['1M', 'Letzter Monat'], ['3M', 'Letzte 3 Monate'], ['6M', 'Letzte 6 Monate'], ['1y', 'Letztes Jahr']];
+const RES_OPTS = [['monitor', 'Mindestens Monitorgröße'], ['any', 'Beliebige Größe'], ['1920x1080', 'Mindestens 1920x1080'], ['2560x1440', 'Mindestens 2560x1440'], ['3840x2160', 'Mindestens 3840x2160']];
+const CAT_LABEL = { general: 'Allgemein', anime: 'Anime', people: 'Personen' };
+const disc = { q: '', cats: '111', sort: 'toplist', range: '1M', res: 'monitor', seed: '', page: 1, items: [], meta: null, loading: false, error: '', loaded: false };
+const whBusy = new Set();
+
+const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const newSeed = () => Array.from({ length: 6 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]).join('');
+
+function pageDiscover() {
+  const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  const cats = [['general', 0], ['anime', 1], ['people', 2]].map(([k, i]) => `<button class="chip${disc.cats[i] === '1' ? ' on' : ''}" data-act="discCat" data-i="${i}">${CAT_LABEL[k]}</button>`).join('');
+  const have = new Set(S.library.filter((i) => i.wh).map((i) => i.wh));
+  let body;
+  if (disc.loading) {
+    body = '<div class="empty"><b>Lade Wallpaper ...</b></div>';
+  } else if (disc.error) {
+    body = `<div class="note warn"><p>${esc(disc.error)}</p><div class="acts"><button class="btn small" data-act="discSearch">Erneut versuchen</button></div></div>`;
+  } else if (!disc.items.length) {
+    body = '<div class="empty"><b>Nichts gefunden</b>Probier ein anderes Stichwort oder lockere die Filter.</div>';
+  } else {
+    const m = disc.meta || { page: 1, last: 1 };
+    const pager = m.last > 1 ? `<div class="pager"><button class="btn small" data-act="discPage" data-d="-1"${m.page <= 1 ? ' disabled' : ''}>Zurück</button><span>Seite ${m.page} von ${Math.min(m.last, 1000)}</span><button class="btn small" data-act="discPage" data-d="1"${m.page >= Math.min(m.last, 1000) ? ' disabled' : ''}>Weiter</button></div>` : '';
+    body = `<div class="grid">${disc.items.map((i) => `
+      <div class="card" data-act="whdetail" data-id="${esc(i.id)}" tabindex="0">
+        <div class="thumb"><img src="${esc(i.thumb)}" alt="" loading="lazy"></div>
+        ${have.has(i.id) ? `<div class="favdot" title="Schon in deiner Bibliothek">${ICON.check}</div>` : ''}
+        <div class="cardbtns"><button data-act="whget" data-id="${esc(i.id)}" aria-label="Zur Bibliothek hinzufügen">${ICON.down}</button></div>
+        <div class="meta"><span class="name">${esc(i.res)}</span><span class="type">${esc(CAT_LABEL[i.category] || '')}</span></div>
+      </div>`).join('')}</div>${pager}`;
+  }
+  return `<h1>Entdecken</h1><p class="sub">Wallpaper von Wallhaven, nur jugendfreie Inhalte.</p>
+  <div class="toolbar">
+    <input type="search" id="disc-q" data-disc="q" placeholder="Wallpaper suchen" value="${esc(disc.q)}" style="width:260px" spellcheck="false">
+    <button class="btn primary" data-act="discSearch">Suchen</button>
+    <div class="chips">${cats}</div>
+  </div>
+  <div class="toolbar">
+    <select data-disc="sort" aria-label="Sortierung">${opts(SORT_OPTS, disc.sort)}</select>
+    ${disc.sort === 'toplist' ? `<select data-disc="range" aria-label="Zeitraum">${opts(RANGE_OPTS, disc.range)}</select>` : ''}
+    <select data-disc="res" aria-label="Auflösung">${opts(RES_OPTS, disc.res)}</select>
+  </div>
+  ${body}
+  <p class="legal">Die Bilder stammen von Wallhaven. Die Rechte liegen bei den Urhebern, nutze sie nur privat. Bilder von Wallhaven lassen sich nicht als .wallmax exportieren.</p>`;
+}
+
+async function discSearch(pageNo) {
+  disc.page = pageNo || 1;
+  if (disc.sort === 'random' && (!disc.seed || disc.page === 1)) disc.seed = newSeed();
+  disc.loading = true;
+  disc.error = '';
+  if (page === 'discover') renderPage();
+  const r = await window.wm.whSearch({ q: disc.q, cats: disc.cats, sort: disc.sort, range: disc.range, res: disc.res, page: disc.page, seed: disc.seed });
+  disc.loading = false;
+  disc.loaded = true;
+  if (r.ok) {
+    disc.items = r.items;
+    disc.meta = r.meta;
+  } else {
+    disc.items = [];
+    disc.meta = null;
+    disc.error = r.code === 'rate' ? `Zu viele Anfragen. Wallhaven erlaubt 45 pro Minute. Versuch es in etwa ${r.retryIn || 60} Sekunden noch einmal.` : r.message;
+  }
+  if (page === 'discover') { renderPage(); $('main').scrollTop = 0; }
+}
+
+async function whDownload(id, apply) {
+  if (whBusy.has(id)) return;
+  whBusy.add(id);
+  toast('Lade das Bild herunter ...');
+  const r = await window.wm.whDownload(id, apply);
+  whBusy.delete(id);
+  toast(r.ok ? r.message : (r.code === 'rate' ? 'Zu viele Anfragen, warte kurz.' : r.message));
+  return r.ok;
+}
+
+function showWhDetail(id) {
+  const i = disc.items.find((x) => x.id === id);
+  if (!i) return;
+  const dlg = $('#wh-detail');
+  dlg.innerHTML = `<img class="whprev" src="${esc(i.preview)}" alt="">
+    <div class="whinfo"><span>${esc(i.res)}</span><span>${esc(fmtSize(i.size))}</span><span>${i.views} Aufrufe</span><span>${i.favorites} Favoriten</span><span>${esc(CAT_LABEL[i.category] || '')}</span></div>
+    <div class="dlg-btns wrap">
+      <button class="btn" data-act="whopen" data-wid="${esc(i.id)}">Auf Wallhaven ansehen</button>
+      <button class="btn" data-act="whclose">Schließen</button>
+      <button class="btn" data-act="whget" data-id="${esc(i.id)}">Zur Bibliothek</button>
+      <button class="btn primary" data-act="whset" data-id="${esc(i.id)}">Als Wallpaper setzen</button>
+    </div>`;
+  dlg.showModal();
+}
+
+// ------------------------------------------------------------------ Widgets
+const WIDGET_TYPES = [['system', 'Systemauslastung'], ['countdown', 'Countdown'], ['text', 'Text'], ['weather', 'Wetter'], ['nowplaying', 'Wird gerade gespielt']];
+const WIDGET_DEFAULTS = {
+  system: { x: 85, y: 20, size: 70 },
+  countdown: { x: 50, y: 20, size: 90, label: 'Mein Countdown', date: '' },
+  text: { x: 50, y: 85, size: 90, text: 'Dein Text' },
+  weather: { x: 15, y: 20, size: 80 },
+  nowplaying: { x: 15, y: 85, size: 70 }
+};
+
+function widgetSample(w) {
+  if (w.type === 'system') return 'CPU        23 %\nRAM   8,2 / 31,9 GB\nNetz  ↓ 1,2 MB/s   ↑ 90 KB/s';
+  if (w.type === 'countdown') return (w.label ? w.label + '\n' : '') + (w.date ? 'Noch ... Tage' : 'Datum wählen');
+  if (w.type === 'text') return w.text || '';
+  if (w.type === 'weather') return '8°\nBedeckt';
+  return 'Titel\nInterpret';
+}
+
+function widgetCard(w, i) {
+  const label = Object.fromEntries(WIDGET_TYPES)[w.type];
+  const f = (field, kind) => `data-w="${i}:${field}:${kind}"`;
+  const monOpts = [['all', 'Auf allen Monitoren'], ['primary', 'Nur auf dem Hauptmonitor'], ...S.displays.map((d, n) => [String(d.id), 'Nur auf Monitor ' + (n + 1)])];
+  const mon = S.displays.length > 1 ? `<div class="row"><div class="lbl">Monitore</div><select ${f('monitor', 'str')}>${monOpts.map(([v, t]) => `<option value="${esc(v)}"${(w.monitor || 'all') === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : '';
+  let extra = '';
+  if (w.type === 'countdown') {
+    extra = `<div class="row"><div class="lbl">Beschriftung</div><input type="text" class="wide" ${f('label', 'str')} value="${esc(w.label || '')}" maxlength="40"></div>
+      <div class="row"><div class="lbl">Datum</div><input type="date" ${f('date', 'str')} value="${esc(w.date || '')}"></div>`;
+  } else if (w.type === 'text') {
+    extra = `<div class="row"><div class="lbl">Text<div class="hint">Bis 200 Zeichen, mehrere Zeilen sind möglich.</div></div><textarea ${f('text', 'str')} maxlength="200" rows="3">${esc(w.text || '')}</textarea></div>`;
+  } else if (w.type === 'weather') {
+    extra = `<div class="row"><div class="hint">Der Ort steht unter Automatik, Standort. Wetterdaten von <a class="link" data-act="openUrl" data-url="https://open-meteo.com/">Open-Meteo.com</a>, kostenlos für nicht kommerzielle Nutzung.</div></div>`;
+  } else if (w.type === 'nowplaying') {
+    extra = `<div class="row"><div class="hint">Zeigt Titel und Interpret der Musik oder des Videos, das Windows gerade meldet (zum Beispiel Spotify oder der Browser). Solange das Widget an ist, läuft dafür ein kleiner PowerShell-Prozess im Hintergrund.</div></div>`;
+  } else if (w.type === 'system') {
+    extra = `<div class="row"><div class="hint">CPU, Arbeitsspeicher und Netzwerk, alle 2 Sekunden aktualisiert. Pausiert mit dem Wallpaper.</div></div>`;
+  }
+  return `<div class="panel wcard">
+    <div class="row"><div class="lbl"><b>${label}</b></div><div class="ctl"><label class="switch"><input type="checkbox" ${f('enabled', 'bool')} ${w.enabled !== false ? 'checked' : ''}><span></span></label><button class="btn small danger" data-act="widgetDel" data-i="${i}">Entfernen</button></div></div>
+    <div class="row"><div class="lbl">Größe</div><div class="ctl"><input type="range" min="30" max="200" step="1" value="${w.size}" ${f('size', 'num')}><span class="val" id="out-w-${i}-size">${w.size}</span></div></div>
+    ${mon}${extra}</div>`;
+}
+
+function pageWidgets() {
+  const ws = S.settings.widgetStyle;
+  const list = S.settings.widgets;
+  const prim = S.displays.find((d) => d.primary) || S.displays[0];
+  const aspect = prim ? `${prim.w} / ${prim.h}` : '16 / 9';
+  const curItem = S.library.find((i) => i.id === S.current.default);
+  const bgSrc = curItem && (curItem.thumb || (curItem.type === 'image' || curItem.type === 'gif' ? curItem.url : null));
+  const fontOpts = [...BUILTIN_FONTS, ...S.fonts.map((f) => f.name)];
+  return `<h1>Widgets</h1><p class="sub">Infos direkt auf deinem Desktop. Zieh sie in der Vorschau an die gewünschte Stelle, mit den Pfeiltasten verschiebst du sie fein.</p>
+  <div class="panel"><div class="stagewrap"><div class="stage" id="wstage" style="aspect-ratio:${aspect}">
+    ${bgSrc ? `<div class="stagebg" style="background-image:url('${esc(bgSrc)}')"></div>` : ''}
+    ${S.settings.clock.enabled ? '<div class="ghostclock" id="ghostclock">12:34</div>' : ''}
+    ${list.map((w) => `<div class="wbox" data-wid="${esc(w.id)}" tabindex="0" role="group" aria-label="Widget, verschiebbar"></div>`).join('')}
+  </div></div></div>
+  <h2>Hinzufügen</h2><div class="panel"><div class="row"><div class="lbl">Neues Widget${list.length >= 8 ? '<div class="hint">Es sind höchstens 8 Widgets möglich.</div>' : ''}</div>
+    <div class="ctl"><select id="wtype">${WIDGET_TYPES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select><button class="btn primary" data-act="widgetAdd"${list.length >= 8 ? ' disabled' : ''}>Hinzufügen</button></div></div></div>
+  ${list.map(widgetCard).join('')}
+  <h2>Stil für alle Widgets</h2><div class="panel">
+    <div class="row"><div class="lbl">Schriftart</div><select data-set="widgetStyle.font" data-kind="str">${fontOpts.map((n) => `<option value="${esc(n)}"${ws.font === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+    ${sel('widgetStyle.weight', 'Schriftstärke', [['300', 'Leicht'], ['400', 'Normal'], ['600', 'Halbfett'], ['800', 'Fett']])}
+    <div class="row"><div class="lbl">Farbe</div><input type="color" data-set="widgetStyle.color" data-kind="str" value="${esc(ws.color)}"></div>
+    ${rng('widgetStyle.opacity', 'Deckkraft', 10, 100, 1, '%')}
+    ${sw('widgetStyle.shadow', 'Schatten')}
+  </div>`;
+}
+
+function paintWidgetStage() {
+  const stage = $('#wstage');
+  if (!stage) return;
+  const W = stage.clientWidth;
+  const H = stage.clientHeight;
+  if (!W || !H) return;
+  const ws = S.settings.widgetStyle;
+  const c = S.settings.clock;
+  const g = $('#ghostclock');
+  if (g) {
+    g.style.fontFamily = `"${c.font}", "Segoe UI", sans-serif`;
+    g.style.fontWeight = String(c.weight);
+    g.style.fontSize = (c.size / 10.8 * H / 100) + 'px';
+    g.textContent = '12:34';
+    const b = clockBox(W, H, g.offsetWidth, g.offsetHeight, c.x, c.y);
+    g.style.left = b.left + 'px';
+    g.style.top = b.top + 'px';
+  }
+  stage.querySelectorAll('.wbox').forEach((box) => {
+    const w = S.settings.widgets.find((x) => x.id === box.dataset.wid);
+    if (!w) return;
+    box.classList.toggle('off', w.enabled === false);
+    box.style.fontFamily = `"${ws.font}", "Segoe UI", sans-serif`;
+    box.style.fontWeight = String(ws.weight);
+    box.style.color = ws.color;
+    box.style.opacity = String(ws.opacity / 100);
+    box.style.textShadow = ws.shadow ? '0 2px 14px rgba(0,0,0,.7)' : 'none';
+    box.style.fontSize = (w.size / 10.8 * 0.4 * H / 100) + 'px';
+    box.textContent = widgetSample(w);
+    const b = clockBox(W, H, box.offsetWidth, box.offsetHeight, w.x, w.y);
+    box.style.left = b.left + 'px';
+    box.style.top = b.top + 'px';
+  });
+}
+
+function setWidgetPos(id, x, y) {
+  const w = S.settings.widgets.find((v) => v.id === id);
+  if (!w) return;
+  const r = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+  w.x = r(x);
+  w.y = r(y);
+  queue({ widgets: S.settings.widgets });
+  paintWidgetStage();
+}
+
+let wDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const box = e.target.closest && e.target.closest('.wbox');
+  if (!box) return;
+  const r = box.getBoundingClientRect();
+  wDrag = { id: box.dataset.wid, dx: e.clientX - r.left, dy: e.clientY - r.top };
+  try { box.setPointerCapture(e.pointerId); } catch (x) { /* ignorieren */ }
+  box.focus();
+  e.preventDefault();
+});
+document.addEventListener('pointermove', (e) => {
+  if (!wDrag) return;
+  const stage = $('#wstage');
+  const box = stage && stage.querySelector(`.wbox[data-wid="${wDrag.id}"]`);
+  if (!box) return;
+  const sr = stage.getBoundingClientRect();
+  const left = e.clientX - sr.left - wDrag.dx;
+  const top = e.clientY - sr.top - wDrag.dy;
+  setWidgetPos(wDrag.id, (left + box.offsetWidth / 2) / sr.width * 100, (top + box.offsetHeight / 2) / sr.height * 100);
+});
+const endWDrag = () => { wDrag = null; };
+document.addEventListener('pointerup', endWDrag);
+document.addEventListener('pointercancel', endWDrag);
+document.addEventListener('keydown', (e) => {
+  const box = e.target.closest && e.target.closest('.wbox');
+  if (!box) return;
+  const step = e.shiftKey ? 5 : 1;
+  const w = S.settings.widgets.find((x) => x.id === box.dataset.wid);
+  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (!w || !moves[e.key]) return;
+  e.preventDefault();
+  setWidgetPos(w.id, w.x + moves[e.key][0], w.y + moves[e.key][1]);
+});
+window.addEventListener('resize', paintWidgetStage);
+
+// ------------------------------------------------------ Speicherverbrauch
+let ramTimer = null;
+function stopRam() { clearInterval(ramTimer); ramTimer = null; }
+async function paintRam() {
+  if (!$('#ram')) { stopRam(); return; }
+  const r = await window.wm.ram();
+  const box = $('#ram');
+  if (!box) return;
+  box.innerHTML = `<div class="row"><div class="lbl"><b>Wallmax gesamt</b></div><div class="val">${r.total} MB</div></div>` +
+    r.rows.map(([name, mb]) => `<div class="row"><div class="lbl">${esc(name)}</div><div class="val">${mb} MB</div></div>`).join('') +
+    `<div class="row"><div class="hint">Ungefähre Werte, der Task-Manager kann abweichen.${r.mediaHelper ? ' Der kleine PowerShell-Prozess des Medien-Widgets ist hier nicht mitgezählt.' : ''}</div></div>`;
+}
+function startRam() { paintRam(); ramTimer = setInterval(paintRam, 2000); }
+
+// ---------------------------------------------------------- Was ist neu
+function showNews(entries, ack) {
+  const dlg = $('#news');
+  dlg.innerHTML = `<p><b>${ack ? 'Was ist neu' : 'Änderungsverlauf'}</b></p><div class="newslist">${entries.map((e) => `<h3>Version ${esc(e.version)}</h3><ul>${e.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`).join('')}</div><div class="dlg-btns"><button class="btn primary" id="news-close">Schließen</button></div>`;
+  $('#news-close').onclick = () => dlg.close();
+  dlg.onclose = ack ? () => window.wm.ackNews() : null;
+  dlg.showModal();
+}
+
+// ----------------------------------------------------------------- Cursor
+const CUR_SLOTS = [['normal', 'Pfeil'], ['hand', 'Link (Hand)'], ['text', 'Text (I-Balken)'], ['busy', 'Warten']];
+const CUR_SIZES = [16, 24, 32, 48, 64];
+const SWATCHES = ['#000000', '#ffffff', '#9a9a9a', '#ff3b30', '#34c759', '#0a84ff', '#ffd60a', '#bf5af2'];
+const CUR_PRESETS = [['arrow-black', 'Pfeil schwarz mit weißem Rand'], ['arrow-white', 'Pfeil weiß mit schwarzem Rand'], ['dot', 'Punkt'], ['ring', 'Ring'], ['cross', 'Fadenkreuz'], ['spinner', 'Ladekreis (animiert)'], ['pulse', 'Pulsierender Punkt (animiert)']];
+const ed = { slot: 'normal', frame: 0, tool: 'pencil', color: '#ffffff', mirror: false, onion: true, undo: [], redo: [], pix: null, last: null, drawing: false, saveTimers: {}, prevTimer: null, prevIdx: 0, fx: null };
+
+const edSlots = () => S.settings.cursor.pointer.slots;
+const edSlot = () => edSlots()[ed.slot];
+const edPending = () => Object.keys(ed.saveTimers).length > 0;
+
+function edEnsure() {
+  const slots = edSlots();
+  if (!slots[ed.slot]) slots[ed.slot] = { size: 32, hx: 0, hy: 0, speed: 120, frames: [Pixel.b64enc(Pixel.blank(32))] };
+  return slots[ed.slot];
+}
+
+function edLoad() {
+  const s = edSlot();
+  if (!s) { ed.pix = null; return; }
+  ed.frame = Math.max(0, Math.min(ed.frame, s.frames.length - 1));
+  ed.pix = Pixel.b64dec(s.frames[ed.frame]);
+  ed.undo = [];
+  ed.redo = [];
+}
+
+function edSave(key) {
+  key = key || ed.slot;
+  clearTimeout(ed.saveTimers[key]);
+  ed.saveTimers[key] = setTimeout(() => {
+    delete ed.saveTimers[key];
+    const s = edSlots()[key];
+    window.wm.setSettings({ cursor: { pointer: { slots: { [key]: s ? JSON.parse(JSON.stringify(s)) : null } } } });
+  }, 500);
+}
+
+function edCommit() {
+  const s = edSlot();
+  if (!s || !ed.pix) return;
+  s.frames[ed.frame] = Pixel.b64enc(ed.pix);
+  edSave();
+}
+
+function edPush() {
+  ed.undo.push(ed.pix.slice());
+  if (ed.undo.length > 40) ed.undo.shift();
+  ed.redo = [];
+}
+
+function edRepaintAll() { paintEditor(); paintFrames(); paintEdPreview(); }
+
+function paintEditor() {
+  const cv = $('#edcanvas');
+  const s = edSlot();
+  if (!cv || !s || !ed.pix) return;
+  const N = s.size;
+  const cell = Math.max(4, Math.floor(400 / N));
+  cv.width = N * cell;
+  cv.height = N * cell;
+  const g = cv.getContext('2d');
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    g.fillStyle = ((x + y) & 1) ? '#1b1b1b' : '#252525';
+    g.fillRect(x * cell, y * cell, cell, cell);
+  }
+  const drawPix = (d, alpha) => {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const a = d[(y * N + x) * 4 + 3];
+      if (!a) continue;
+      const i = (y * N + x) * 4;
+      g.fillStyle = `rgba(${d[i]},${d[i + 1]},${d[i + 2]},${(a / 255 * alpha).toFixed(3)})`;
+      g.fillRect(x * cell, y * cell, cell, cell);
+    }
+  };
+  if (ed.onion && ed.frame > 0 && s.frames[ed.frame - 1]) drawPix(Pixel.b64dec(s.frames[ed.frame - 1]), 0.3);
+  drawPix(ed.pix, 1);
+  if (cell >= 8) {
+    g.strokeStyle = 'rgba(255,255,255,0.07)';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 0; i <= N; i++) { g.moveTo(i * cell + 0.5, 0); g.lineTo(i * cell + 0.5, N * cell); g.moveTo(0, i * cell + 0.5); g.lineTo(N * cell, i * cell + 0.5); }
+    g.stroke();
+  }
+  const hx = (s.hx + 0.5) * cell;
+  const hy = (s.hy + 0.5) * cell;
+  g.strokeStyle = '#ff3b30';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.arc(hx, hy, Math.max(3, cell * 0.45), 0, Math.PI * 2);
+  g.moveTo(hx - cell, hy); g.lineTo(hx + cell, hy); g.moveTo(hx, hy - cell); g.lineTo(hx, hy + cell);
+  g.stroke();
+}
+
+function paintFrames() {
+  const s = edSlot();
+  if (!s) return;
+  document.querySelectorAll('.fth').forEach((cv) => {
+    const i = Number(cv.dataset.i);
+    const d = i === ed.frame ? ed.pix : Pixel.b64dec(s.frames[i]);
+    const N = s.size;
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    const t = document.createElement('canvas');
+    t.width = N; t.height = N;
+    t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d), N, N), 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(t, 0, 0, cv.width, cv.height);
+  });
+}
+
+function paintEdPreview() {
+  const cv = $('#edprev');
+  const s = edSlot();
+  if (!cv || !s) return;
+  const i = Math.min(ed.prevIdx, s.frames.length - 1);
+  const d = i === ed.frame && ed.pix ? ed.pix : Pixel.b64dec(s.frames[i]);
+  const N = s.size;
+  const t = document.createElement('canvas');
+  t.width = N; t.height = N;
+  t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d), N, N), 0, 0);
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.imageSmoothingEnabled = false;
+  const sc = Math.max(1, Math.floor(64 / N));
+  g.drawImage(t, 0, 0, N * sc, N * sc);
+}
+
+function startEdPreview() {
+  stopEdPreview();
+  const s = edSlot();
+  if (!s) return;
+  ed.prevTimer = setInterval(() => {
+    const sl = edSlot();
+    if (!sl) return;
+    ed.prevIdx = (ed.prevIdx + 1) % sl.frames.length;
+    paintEdPreview();
+  }, Math.max(60, Math.min(1000, s.speed)));
+}
+function stopEdPreview() { clearInterval(ed.prevTimer); ed.prevTimer = null; }
+function stopFxPreview() { if (ed.fx) ed.fx.stop(); ed.fx = null; }
+
+function initFxPreview() {
+  const cv = $('#fxprev');
+  if (!cv || typeof CursorFx === 'undefined') return;
+  cv.width = cv.clientWidth || 600;
+  cv.height = cv.clientHeight || 220;
+  ed.fx = CursorFx.create(cv, () => S.settings.cursor.fx);
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointermove', (e) => ed.fx.move(...pos(e)));
+  cv.addEventListener('pointerdown', (e) => { if (S.settings.cursor.fx.ripple) ed.fx.click(...pos(e)); });
+}
+
+function initCursorPage() {
+  edLoad();
+  edRepaintAll();
+  startEdPreview();
+  initFxPreview();
+}
+
+function edCell(e) {
+  const cv = $('#edcanvas');
+  const r = cv.getBoundingClientRect();
+  const N = edSlot().size;
+  return [Math.floor((e.clientX - r.left) / r.width * N), Math.floor((e.clientY - r.top) / r.height * N)];
+}
+
+function edPaintAt(x, y) {
+  const N = edSlot().size;
+  const c = ed.tool === 'eraser' ? [0, 0, 0, 0] : [...Pixel.hexToRgb(ed.color), 255];
+  Pixel.set(ed.pix, N, x, y, c);
+  if (ed.mirror) Pixel.set(ed.pix, N, N - 1 - x, y, c);
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target || e.target.id !== 'edcanvas' || !ed.pix) return;
+  const s = edSlot();
+  const [x, y] = edCell(e);
+  const N = s.size;
+  if (x < 0 || y < 0 || x >= N || y >= N) return;
+  e.preventDefault();
+  if (ed.tool === 'fill') { edPush(); Pixel.fill(ed.pix, N, x, y, [...Pixel.hexToRgb(ed.color), 255]); edCommit(); edRepaintAll(); return; }
+  if (ed.tool === 'picker') {
+    const c = Pixel.get(ed.pix, N, x, y);
+    if (c[3]) { ed.color = Pixel.rgbToHex(c); const ci = $('#edcolor'); if (ci) ci.value = ed.color; ed.tool = 'pencil'; renderPage(); }
+    return;
+  }
+  if (ed.tool === 'hotspot') { s.hx = x; s.hy = y; edSave(); paintEditor(); return; }
+  edPush();
+  ed.drawing = true;
+  ed.last = [x, y];
+  try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* ignorieren */ }
+  edPaintAt(x, y);
+  paintEditor();
+});
+document.addEventListener('pointermove', (e) => {
+  if (!ed.drawing || !ed.pix) return;
+  const [x, y] = edCell(e);
+  Pixel.line(ed.last[0], ed.last[1], x, y, edPaintAt);
+  ed.last = [x, y];
+  paintEditor();
+});
+const edEnd = () => { if (!ed.drawing) return; ed.drawing = false; edCommit(); paintFrames(); paintEdPreview(); };
+document.addEventListener('pointerup', edEnd);
+document.addEventListener('pointercancel', edEnd);
+
+document.addEventListener('keydown', (e) => {
+  if (page !== 'cursor' || !(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+  if (e.key === 'z') { e.preventDefault(); ACTIONS.edundo(); }
+  if (e.key === 'y') { e.preventDefault(); ACTIONS.edredo(); }
+});
+
+function edReplaceFrame(d) { edPush(); ed.pix = d; edCommit(); edRepaintAll(); }
+
+function edImport(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const s = edEnsure();
+      const N = s.size;
+      const c = document.createElement('canvas');
+      c.width = N; c.height = N;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      const sc = Math.min(N / img.width, N / img.height);
+      const w = Math.max(1, Math.round(img.width * sc));
+      const h = Math.max(1, Math.round(img.height * sc));
+      g.drawImage(img, (N - w) >> 1, (N - h) >> 1, w, h);
+      if (!ed.pix) edLoad();
+      edReplaceFrame(new Uint8ClampedArray(g.getImageData(0, 0, N, N).data));
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'edfile' && e.target.files && e.target.files[0]) { edImport(e.target.files[0]); e.target.value = ''; }
+});
+
+function pageCursor() {
+  const c = S.settings.cursor;
+  const slot = c.pointer.slots[ed.slot];
+  const fx = c.fx;
+  const slotChips = CUR_SLOTS.map(([k, t]) => `<button class="chip${ed.slot === k ? ' on' : ''}" data-act="edslot" data-k="${k}">${t}${c.pointer.slots[k] ? ' ●' : ''}</button>`).join('');
+  const tools = [['pencil', 'Stift'], ['eraser', 'Radierer'], ['fill', 'Füllen'], ['picker', 'Pipette'], ['hotspot', 'Hotspot']].map(([k, t]) => `<button class="chip${ed.tool === k ? ' on' : ''}" data-act="edtool" data-t="${k}">${t}</button>`).join('');
+  let editor = '';
+  if (!slot) {
+    editor = `<div class="empty"><b>Hier ist noch nichts gezeichnet</b>Für diesen Zeiger bleibt der Windows-Standard aktiv. Starte mit einer Vorlage oder einem leeren Bild.
+      <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <select id="edpreset">${CUR_PRESETS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        <button class="btn primary" data-act="edpreset">Vorlage einsetzen</button>
+        <button class="btn" data-act="edstart">Leeres Bild</button></div></div>`;
+  } else {
+    editor = `<div class="edwrap">
+      <canvas id="edcanvas" width="400" height="400" aria-label="Zeichenfläche"></canvas>
+      <div class="edtools">
+        <div class="edrow"><span class="lab">Werkzeug</span>${tools}</div>
+        <div class="edrow"><span class="lab">Farbe</span><input type="color" id="edcolor" data-ed="color" value="${esc(ed.color)}">${SWATCHES.map((col) => `<button class="swatch" style="background:${col}" data-act="edswatch" data-c="${col}" aria-label="${col}"></button>`).join('')}</div>
+        <div class="edrow"><span class="lab">Ansicht</span>
+          <button class="chip${ed.mirror ? ' on' : ''}" data-act="edmirror">Spiegel-Zeichnen</button>
+          <button class="chip${ed.onion ? ' on' : ''}" data-act="edonion">Vorheriges Bild zeigen</button></div>
+        <div class="edrow"><span class="lab">Bearbeiten</span>
+          <button class="btn small" data-act="edundo">Rückgängig</button><button class="btn small" data-act="edredo">Wiederholen</button>
+          <button class="btn small" data-act="edflipH">Spiegeln ↔</button><button class="btn small" data-act="edflipV">Spiegeln ↕</button>
+          <button class="btn small" data-act="edrot">Drehen</button>
+          <button class="btn small" data-act="edshift" data-d="-1,0">←</button><button class="btn small" data-act="edshift" data-d="1,0">→</button>
+          <button class="btn small" data-act="edshift" data-d="0,-1">↑</button><button class="btn small" data-act="edshift" data-d="0,1">↓</button>
+          <button class="btn small danger" data-act="edclear">Leeren</button></div>
+        <div class="edrow"><span class="lab">Größe</span>
+          <select data-ed="size">${CUR_SIZES.map((n) => `<option value="${n}"${slot.size === n ? ' selected' : ''}>${n} x ${n}</option>`).join('')}</select>
+          <span class="lab" style="margin-left:10px">Tempo</span>
+          <input type="range" min="30" max="1000" step="10" value="${slot.speed}" data-ed="speed" style="width:130px"><span class="val" id="edspeed">${slot.speed} ms</span></div>
+        <div class="edrow"><span class="lab">Bilder</span>
+          ${slot.frames.map((f, i) => `<canvas class="fth${i === ed.frame ? ' on' : ''}" data-act="edframe" data-i="${i}" width="40" height="40"></canvas>`).join('')}
+          <button class="btn small" data-act="edaddframe"${slot.frames.length >= 12 ? ' disabled' : ''}>+ Bild</button>
+          <button class="btn small danger" data-act="edrmframe"${slot.frames.length <= 1 ? ' disabled' : ''}>Bild löschen</button></div>
+        <div class="edrow"><span class="lab">Vorschau</span><div class="prevbox"><canvas id="edprev" width="64" height="64"></canvas></div>
+          <span class="hint" style="color:var(--muted);font-size:12.5px;max-width:260px">Der rote Kreis ist der Hotspot, also die Stelle, die beim Klicken zählt.</span></div>
+        <div class="edrow"><span class="lab">Vorlage</span>
+          <select id="edpreset">${CUR_PRESETS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+          <button class="btn small" data-act="edpreset">Einsetzen</button>
+          <button class="btn small" data-act="edimport">Bild importieren</button><input type="file" id="edfile" accept="image/*" hidden></div>
+        <div class="edrow"><button class="btn small danger" data-act="edreset">Diesen Zeiger auf Windows-Standard zurücksetzen</button></div>
+      </div></div>`;
+  }
+  return `<h1>Cursor</h1><p class="sub">Effekte für deine Maus und eigene Mauszeiger.</p>
+  <h2>Effekte um den Mauszeiger</h2><div class="panel">
+    ${sw('cursor.fx.enabled', 'Effekte auf dem ganzen Desktop anzeigen', 'Ein unsichtbares Fenster liegt über allen Programmen, ohne Klicks abzufangen. Bei Vollbild-Spielen und gesperrtem PC sind die Effekte aus.')}
+    ${sel('cursor.fx.color', 'Farbe', [['white', 'Weiß'], ['custom', 'Eigene Farbe'], ['rainbow', 'Regenbogen']], '', true)}
+    ${fx.color === 'custom' ? '<div class="row"><div class="lbl">Eigene Farbe</div><input type="color" data-set="cursor.fx.customColor" data-kind="str" value="' + esc(fx.customColor) + '"></div>' : ''}
+    ${sel('cursor.fx.trail', 'Spur', [['none', 'Keine'], ['line', 'Linie'], ['dots', 'Punkte'], ['comet', 'Komet']])}
+    ${rng('cursor.fx.trailLength', 'Länge der Spur', 0, 100, 1, '%')}
+    ${sw('cursor.fx.glow', 'Leuchten um den Zeiger')}
+    ${rng('cursor.fx.glowSize', 'Größe des Leuchtens', 20, 200, 1, ' px')}
+    ${rng('cursor.fx.glowStrength', 'Stärke des Leuchtens', 5, 100, 1, '%')}
+    ${sw('cursor.fx.ring', 'Ring um den Zeiger')}
+    ${rng('cursor.fx.ringSize', 'Größe des Rings', 10, 120, 1, ' px')}
+    ${sw('cursor.fx.ringPulse', 'Ring pulsiert', 'Läuft dauerhaft und braucht dadurch etwas mehr Grafikleistung.')}
+    ${sw('cursor.fx.ripple', 'Welle bei jedem Klick')}
+    ${sw('cursor.fx.sparkles', 'Funken beim Bewegen')}
+    ${rng('cursor.fx.sparkleAmount', 'Menge der Funken', 5, 100, 1, '%')}
+    <div class="fxstage" id="fxstage"><canvas id="fxprev"></canvas><div class="tip">Bewege die Maus hier, um die Effekte zu sehen. Ein Klick zeigt die Welle.</div></div>
+  </div>
+  <h2>Eigener Mauszeiger</h2><div class="panel">
+    ${S.win32 ? '' : '<div class="row"><div class="hint" style="color:#ff8a3d">Eigene Mauszeiger funktionieren nur unter Windows.</div></div>'}
+    ${sw('cursor.pointer.enabled', 'Meine gezeichneten Mauszeiger verwenden', 'Gilt für ganz Windows, solange Wallmax läuft. Beim Beenden stellt Wallmax den Windows-Standard wieder her.')}
+    <div class="row"><div class="lbl">Status<div class="hint" style="${S.cursorStatus.ok ? '' : 'color:#ff8a3d'}">${esc(S.cursorStatus.message || (c.pointer.enabled ? 'Wird angewendet ...' : 'Aus'))}</div></div>
+      <button class="btn" data-act="cursorRestore">Windows-Standard sofort wiederherstellen</button></div>
+    <div class="row"><div class="lbl">Welcher Zeiger?</div><div class="chips">${slotChips}</div></div>
+    ${editor}
+  </div>`;
+}
+
+const PAGES = { library: pageLibrary, discover: pageDiscover, look: pageLook, widgets: pageWidgets, cursor: pageCursor, auto: pageAuto, settings: pageSettings };
+const NAV = [['library', 'Bibliothek', 'grid'], ['discover', 'Entdecken', 'search'], ['look', 'Anzeige', 'look'], ['widgets', 'Widgets', 'widget'], ['cursor', 'Cursor', 'cursor'], ['auto', 'Automatik', 'auto'], ['settings', 'Einstellungen', 'gear']];
+
+// ------------------------------------------------------------- Rendern
+function renderPage() {
+  const el = $('#page');
+  const top = $('main').scrollTop;
+  el.innerHTML = PAGES[page]();
+  $('main').scrollTop = top;
+  if (page === 'library') ensureThumbs();
+  stopRam();
+  stopEdPreview();
+  stopFxPreview();
+  if (page === 'cursor') initCursorPage();
+  if (page === 'look') paintClockPreview();
+  if (page === 'widgets') paintWidgetStage();
+  if (page === 'settings') startRam();
+}
+
+const REASON = { manual: 'Pausiert', game: 'Pausiert (Vollbild-App)', battery: 'Pausiert (Akku)', lock: 'Pausiert (gesperrt)', maximized: 'Pausiert (Fenster maximiert)' };
+
+function renderChrome() {
+  $('#navlist').innerHTML = NAV.map(([id, t, ic]) => `<button class="navitem${page === id ? ' on' : ''}" data-act="nav" data-page="${id}">${ICON[ic]}<span>${t}</span></button>`).join('');
+  const cur = S.library.find((i) => i.id === S.current.default);
+  const status = S.paused ? (REASON[S.pauseReasons[0]] || 'Pausiert') : (cur ? 'Läuft' : 'Kein Wallpaper aktiv');
+  $('#transport').innerHTML = `<div class="now"><b>${esc(cur ? cur.name : 'Wallmax')}</b>${esc(status)}</div>
+    <div class="tbtns">
+      <button data-act="prev" aria-label="Zurück">${ICON.prev}</button>
+      <button class="main" data-act="pause" aria-label="${S.paused ? 'Fortsetzen' : 'Pausieren'}">${S.pauseReasons.includes('manual') || S.paused ? ICON.play : ICON.pause}</button>
+      <button data-act="next" aria-label="Weiter">${ICON.next}</button>
+      <button data-act="mute" aria-label="Stumm">${S.muted ? ICON.mute : ICON.vol}</button>
+    </div>`;
+  const notes = [];
+  if (S.attachFailed) {
+    notes.push(`<div class="note warn"><p>Das Wallpaper konnte nicht hinter die Desktop-Symbole gesetzt werden.<br><span style="color:var(--muted)">${esc(S.attach.error || 'Unbekannter Fehler')}</span></p>
+      <div class="acts"><button class="btn small" data-act="retryAttach">Erneut versuchen</button><button class="btn small" data-act="diag">Diagnose</button></div></div>`);
+  }
+  if (S.update.state === 'ready') {
+    notes.push(`<div class="note"><p>Version ${esc(S.update.version || '')} ist bereit.</p><div class="acts"><button class="btn small primary" data-act="installUpdate">Jetzt neu starten</button></div></div>`);
+  }
+  $('#banner').innerHTML = notes.join('');
+}
+
+// ------------------------------------------------------------ Vorschaubilder
+const thumbTried = new Set();
+let thumbBusy = false;
+
+function drawThumb(source, w, h) {
+  const c = document.createElement('canvas');
+  c.width = 320; c.height = 180;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 320, 180);
+  const r = Math.max(320 / w, 180 / h);
+  g.drawImage(source, (320 - w * r) / 2, (180 - h * r) / 2, w * r, h * r);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+function makeThumb(item) {
+  return new Promise((resolve) => {
+    const fin = (v) => resolve(v);
+    if (item.type === 'video') {
+      const v = document.createElement('video');
+      v.muted = true; v.preload = 'auto';
+      v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 10); };
+      v.onseeked = () => { try { fin(drawThumb(v, v.videoWidth, v.videoHeight)); } catch (e) { fin(null); } v.removeAttribute('src'); v.load(); };
+      v.onerror = () => fin(null);
+      v.src = item.url;
+      setTimeout(() => fin(null), 8000);
+    } else {
+      const img = new Image();
+      img.onload = () => { try { fin(drawThumb(img, img.naturalWidth, img.naturalHeight)); } catch (e) { fin(null); } };
+      img.onerror = () => fin(null);
+      img.src = item.url;
+      setTimeout(() => fin(null), 8000);
+    }
+  });
+}
+
+async function ensureThumbs() {
+  if (thumbBusy) return;
+  thumbBusy = true;
+  try {
+    for (const i of S.library) {
+      if (i.thumb || thumbTried.has(i.id) || i.missing || !['image', 'gif', 'video'].includes(i.type)) continue;
+      thumbTried.add(i.id);
+      const item = i;
+      if (i.type === 'video') {
+        if (!i.url) continue;
+      }
+      const data = await makeThumb(item);
+      if (data) await window.wm.libThumb(i.id, data);
+    }
+  } finally { thumbBusy = false; }
+}
+
+function patchThumb(id) {
+  const i = S.library.find((x) => x.id === id);
+  const box = document.querySelector(`[data-tid="${id}"]`);
+  if (i && i.thumb && box) box.innerHTML = `<img src="${esc(i.thumb)}" alt="" data-thumb="${id}">`;
+}
+
+// ------------------------------------------------------------- Schriften
+const uiFonts = new Set();
+function applyFonts() {
+  for (const f of S.fonts) {
+    if (uiFonts.has(f.name)) continue;
+    uiFonts.add(f.name);
+    new FontFace(f.name, `url("${f.url}")`).load().then((ff) => { document.fonts.add(ff); paintClockPreview(); }).catch(() => {});
+  }
+}
+
+const CLOCK_PRESETS = { tl: [15, 14], tc: [50, 14], tr: [85, 14], ml: [15, 50], center: [50, 50], mr: [85, 50], bl: [15, 86], bc: [50, 86], br: [85, 86] };
+
+// Gleiche Rechnung wie im Wallpaper-Fenster, damit die Vorschau genau zeigt, wo die Uhr landet.
+function clockBox(W, H, w, h, xPct, yPct) {
+  const padX = W * 0.05;
+  const padY = H * 0.05;
+  const cx = (Number.isFinite(xPct) ? xPct : 50) / 100 * W;
+  const cy = (Number.isFinite(yPct) ? yPct : 50) / 100 * H;
+  return {
+    left: Math.min(Math.max(cx - w / 2, padX), Math.max(padX, W - padX - w)),
+    top: Math.min(Math.max(cy - h / 2, padY), Math.max(padY, H - padY - h))
+  };
+}
+
+function paintClockPreview() {
+  const box = $('#clockprev');
+  const stage = $('#clockstage');
+  if (!box || !stage) return;
+  const W = stage.clientWidth;
+  const H = stage.clientHeight;
+  if (!W || !H) return;
+  const c = S.settings.clock;
+  const loc = c.lang === 'en' ? 'en-US' : 'de-DE';
+  const now = new Date();
+  const t = box.children[0];
+  const d = box.children[1];
+  box.style.fontFamily = `"${c.font}", "Segoe UI", sans-serif`;
+  box.style.fontWeight = String(c.weight);
+  box.style.color = c.color;
+  box.style.opacity = String(c.opacity / 100);
+  box.style.textShadow = c.shadow ? '0 2px 14px rgba(0,0,0,.7)' : 'none';
+  t.style.fontSize = (c.size / 10.8 * H / 100) + 'px';
+  d.style.fontSize = ((c.show === 'date' ? c.size * 0.5 : c.size * 0.28) / 10.8 * H / 100) + 'px';
+  t.style.display = c.show === 'date' ? 'none' : '';
+  d.style.display = c.show === 'time' ? 'none' : '';
+  t.textContent = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', second: c.seconds ? '2-digit' : undefined, hour12: !c.h24 }).format(now);
+  d.textContent = new Intl.DateTimeFormat(loc, c.dateFormat === 'long' ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now);
+  const b = clockBox(W, H, box.offsetWidth, box.offsetHeight, c.x, c.y);
+  box.style.left = b.left + 'px';
+  box.style.top = b.top + 'px';
+}
+
+function setClockPos(x, y) {
+  const r = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+  const nx = r(x);
+  const ny = r(y);
+  S.settings.clock.x = nx;
+  S.settings.clock.y = ny;
+  queue({ clock: { x: nx, y: ny } });
+  paintClockPreview();
+  document.querySelectorAll('.posgrid button').forEach((b) => {
+    const p = CLOCK_PRESETS[b.dataset.v];
+    b.classList.toggle('on', !!p && Math.round(nx) === p[0] && Math.round(ny) === p[1]);
+  });
+}
+
+// Uhr in der Vorschau ziehen
+let clockDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const box = e.target.closest && e.target.closest('#clockprev');
+  if (!box) return;
+  const r = box.getBoundingClientRect();
+  clockDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+  try { box.setPointerCapture(e.pointerId); } catch (x) { /* ignorieren */ }
+  box.focus();
+  e.preventDefault();
+});
+document.addEventListener('pointermove', (e) => {
+  if (!clockDrag) return;
+  const stage = $('#clockstage');
+  const box = $('#clockprev');
+  if (!stage || !box) return;
+  const sr = stage.getBoundingClientRect();
+  const left = e.clientX - sr.left - clockDrag.dx;
+  const top = e.clientY - sr.top - clockDrag.dy;
+  setClockPos((left + box.offsetWidth / 2) / sr.width * 100, (top + box.offsetHeight / 2) / sr.height * 100);
+});
+const endDrag = () => { clockDrag = null; };
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+document.addEventListener('keydown', (e) => {
+  if (!e.target.closest || !e.target.closest('#clockprev')) return;
+  const step = e.shiftKey ? 5 : 1;
+  const c = S.settings.clock;
+  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (!moves[e.key]) return;
+  e.preventDefault();
+  setClockPos(c.x + moves[e.key][0], c.y + moves[e.key][1]);
+});
+window.addEventListener('resize', paintClockPreview);
+
+// ------------------------------------------------------------- Aktionen
+const ACTIONS = {
+  nav: (el) => {
+    page = el.dataset.page;
+    renderPage();
+    renderChrome();
+    if (page === 'discover' && !disc.loaded && !disc.loading) discSearch(1);
+  },
+  apply: (el) => window.wm.apply(el.dataset.id),
+  fav: (el) => window.wm.libFav(el.dataset.id),
+  export: async (el) => {
+    const r = await window.wm.libExport(el.dataset.id);
+    if (r && !r.canceled) toast(r.message);
+  },
+  rename: async (el) => {
+    const it = S.library.find((i) => i.id === el.dataset.id);
+    const v = it && await askDialog('Neuer Name', it.name, true);
+    if (v) window.wm.libRename(it.id, v);
+  },
+  remove: async (el) => {
+    const it = S.library.find((i) => i.id === el.dataset.id);
+    if (it && await askDialog(`„${it.name}“ aus der Bibliothek entfernen? Die Datei selbst bleibt erhalten.`, '', false)) window.wm.libRemove(it.id);
+  },
+  add: async () => { const r = await window.wm.libPick(); if (r) toastAdded(r); },
+  filter: (el) => { filter = el.dataset.v; renderPage(); },
+  widgetAdd: () => {
+    const list = S.settings.widgets;
+    if (list.length >= 8) return toast('Es sind höchstens 8 Widgets möglich.');
+    const type = $('#wtype').value;
+    if (!WIDGET_DEFAULTS[type]) return;
+    list.push(Object.assign({ id: crypto.randomUUID(), type, enabled: true, monitor: 'all' }, WIDGET_DEFAULTS[type]));
+    queue({ widgets: list });
+    renderPage();
+  },
+  widgetDel: (el) => {
+    S.settings.widgets.splice(Number(el.dataset.i), 1);
+    queue({ widgets: S.settings.widgets });
+    renderPage();
+  },
+  news: async () => showNews((await window.wm.changelog()).slice(0, 6), false),
+  openUrl: (el) => window.wm.openUrl(el.dataset.url),
+  edslot: (el) => { ed.slot = el.dataset.k; ed.frame = 0; ed.prevIdx = 0; renderPage(); },
+  edtool: (el) => { ed.tool = el.dataset.t; renderPage(); },
+  edswatch: (el) => { ed.color = el.dataset.c; if (ed.tool === 'eraser' || ed.tool === 'picker' || ed.tool === 'hotspot') ed.tool = 'pencil'; renderPage(); },
+  edmirror: () => { ed.mirror = !ed.mirror; renderPage(); },
+  edonion: () => { ed.onion = !ed.onion; renderPage(); },
+  edundo: () => { if (!ed.pix || !ed.undo.length) return; ed.redo.push(ed.pix.slice()); ed.pix = ed.undo.pop(); edCommit(); edRepaintAll(); },
+  edredo: () => { if (!ed.pix || !ed.redo.length) return; ed.undo.push(ed.pix.slice()); ed.pix = ed.redo.pop(); edCommit(); edRepaintAll(); },
+  edflipH: () => ed.pix && edReplaceFrame(Pixel.flipH(ed.pix, edSlot().size)),
+  edflipV: () => ed.pix && edReplaceFrame(Pixel.flipV(ed.pix, edSlot().size)),
+  edrot: () => ed.pix && edReplaceFrame(Pixel.rot90(ed.pix, edSlot().size)),
+  edshift: (el) => { if (!ed.pix) return; const [dx, dy] = el.dataset.d.split(',').map(Number); edReplaceFrame(Pixel.shift(ed.pix, edSlot().size, dx, dy)); },
+  edclear: () => ed.pix && edReplaceFrame(Pixel.blank(edSlot().size)),
+  edframe: (el) => { ed.frame = Number(el.dataset.i); ed.prevIdx = ed.frame; edLoad(); renderPage(); },
+  edaddframe: () => {
+    const s = edSlot();
+    if (!s || s.frames.length >= 12) return;
+    s.frames.splice(ed.frame + 1, 0, s.frames[ed.frame]);
+    ed.frame += 1;
+    edSave();
+    edLoad();
+    renderPage();
+  },
+  edrmframe: () => {
+    const s = edSlot();
+    if (!s || s.frames.length <= 1) return;
+    s.frames.splice(ed.frame, 1);
+    ed.frame = Math.max(0, ed.frame - 1);
+    edSave();
+    edLoad();
+    renderPage();
+  },
+  edstart: () => { edEnsure(); ed.frame = 0; edSave(); edLoad(); renderPage(); },
+  edpreset: () => {
+    const kind = $('#edpreset').value;
+    const s = edSlot() || edEnsure();
+    const p = Pixel.preset(kind, s.size);
+    s.frames = p.frames.map((f) => Pixel.b64enc(f));
+    s.hx = Math.max(0, Math.min(s.size - 1, p.hx));
+    s.hy = Math.max(0, Math.min(s.size - 1, p.hy));
+    s.speed = p.frames.length > 1 ? 80 : s.speed;
+    ed.frame = 0;
+    edSave();
+    edLoad();
+    renderPage();
+  },
+  edimport: () => { const f = $('#edfile'); if (f) f.click(); },
+  edreset: () => { edSlots()[ed.slot] = null; edSave(); ed.pix = null; ed.frame = 0; renderPage(); },
+  cursorRestore: async () => {
+    S.settings.cursor.pointer.enabled = false;
+    queue({ cursor: { pointer: { enabled: false } } });
+    await window.wm.cursorRestore();
+    toast('Windows-Mauszeiger wiederhergestellt');
+    renderPage();
+  },
+  discSearch: () => discSearch(1),
+  discPage: (el) => discSearch((disc.meta ? disc.meta.page : 1) + Number(el.dataset.d)),
+  discCat: (el) => {
+    const i = Number(el.dataset.i);
+    const arr = disc.cats.split('');
+    arr[i] = arr[i] === '1' ? '0' : '1';
+    if (!arr.includes('1')) return;
+    disc.cats = arr.join('');
+    discSearch(1);
+  },
+  whdetail: (el) => showWhDetail(el.dataset.id),
+  whget: (el) => whDownload(el.dataset.id, false),
+  whset: async (el) => { if (await whDownload(el.dataset.id, true)) $('#wh-detail').close(); },
+  whopen: (el) => window.wm.whOpen(el.dataset.wid),
+  whclose: () => $('#wh-detail').close(),
+  fit: (el) => { S.settings.fit = el.dataset.v; queue({ fit: el.dataset.v }); renderPage(); },
+  clockshow: (el) => { S.settings.clock.show = el.dataset.v; queue({ clock: { show: el.dataset.v } }); renderPage(); },
+  clockpos: (el) => { const p = CLOCK_PRESETS[el.dataset.v]; if (p) setClockPos(p[0], p[1]); },
+  fontAdd: () => window.wm.fontAdd(),
+  fontRemove: (el) => window.wm.fontRemove(el.dataset.name),
+  ruleAdd: () => {
+    const rules = S.settings.schedule.rules;
+    rules.push({ id: crypto.randomUUID(), from: '08:00', to: '18:00', wallpaperId: S.library[0].id });
+    queue({ schedule: { rules } });
+    renderPage();
+  },
+  ruleDel: (el) => {
+    const rules = S.settings.schedule.rules;
+    rules.splice(Number(el.dataset.n), 1);
+    queue({ schedule: { rules } });
+    renderPage();
+  },
+  lock: async (el) => {
+    el.disabled = true;
+    const r = await window.wm.lockScreen();
+    el.disabled = false;
+    toast(r.message);
+  },
+  prev: () => window.wm.prev(),
+  next: () => window.wm.next(),
+  pause: () => window.wm.togglePause(),
+  mute: () => window.wm.toggleMute(),
+  openDiscord: () => window.wm.openDiscord(),
+  retryAttach: () => window.wm.retryAttach(),
+  showLog: () => window.wm.showLog(),
+  restart: () => window.wm.restart(),
+  diag: async () => {
+    const dlg = $('#diag');
+    $('#diag-text').textContent = 'Wird erstellt ...';
+    dlg.showModal();
+    const text = await window.wm.diag();
+    $('#diag-text').textContent = text;
+    $('#diag-copy').onclick = async () => { await window.wm.copy(text); toast('Diagnose kopiert'); };
+    $('#diag-close').onclick = () => dlg.close();
+  },
+  checkUpdate: () => window.wm.checkUpdate(),
+  installUpdate: () => window.wm.installUpdate(),
+  'win-min': () => window.wm.win('min'),
+  'win-max': () => window.wm.win('max'),
+  'win-close': () => window.wm.win('close')
+};
+
+function toastAdded(r) {
+  if (r.error) return toast('Fehler: ' + r.error);
+  if (r.errors && r.errors.length && !r.added) return toast('Fehler: ' + r.errors[0]);
+  if (r.added) toast(`${r.added} hinzugefügt${r.skipped ? `, ${r.skipped} übersprungen` : ''}${r.errors && r.errors.length ? `, ${r.errors.length} fehlgeschlagen` : ''}`);
+  else toast('Nichts hinzugefügt. Dateityp nicht unterstützt oder schon vorhanden.');
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || !ACTIONS[el.dataset.act]) return;
+  ACTIONS[el.dataset.act](el);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'disc-q') { e.preventDefault(); discSearch(1); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('card')) {
+    e.preventDefault();
+    ACTIONS.apply(e.target);
+  }
+});
+
+function onField(e) {
+  const t = e.target;
+  if (t.dataset && t.dataset.ed) {
+    const s = edSlot();
+    if (t.dataset.ed === 'color') { ed.color = t.value; return; }
+    if (!s) return;
+    if (t.dataset.ed === 'speed') {
+      s.speed = Number(t.value);
+      const o = $('#edspeed');
+      if (o) o.textContent = s.speed + ' ms';
+      edSave();
+      if (e.type === 'change') startEdPreview();
+      return;
+    }
+    if (t.dataset.ed === 'size' && e.type === 'change') {
+      const to = Number(t.value);
+      if (!CUR_SIZES.includes(to) || to === s.size) return;
+      edCommit();
+      s.frames = s.frames.map((f) => Pixel.b64enc(Pixel.resample(Pixel.b64dec(f), s.size, to)));
+      s.hx = Math.min(to - 1, Math.round(s.hx * to / s.size));
+      s.hy = Math.min(to - 1, Math.round(s.hy * to / s.size));
+      s.size = to;
+      edSave();
+      edLoad();
+      renderPage();
+    }
+    return;
+  }
+  if (t.dataset && t.dataset.w) {
+    if (e.type === 'input' && (t.type === 'checkbox' || t.tagName === 'SELECT')) return;
+    const [i, field, kind] = t.dataset.w.split(':');
+    const w = S.settings.widgets[Number(i)];
+    if (!w) return;
+    if (kind === 'num' && (t.value === '' || !Number.isFinite(Number(t.value)))) return;
+    w[field] = kind === 'bool' ? t.checked : kind === 'num' ? Number(t.value) : t.value;
+    queue({ widgets: S.settings.widgets });
+    const out = document.getElementById(`out-w-${i}-${field}`);
+    if (out) out.textContent = w[field];
+    paintWidgetStage();
+    return;
+  }
+  if (t.dataset && t.dataset.city) {
+    if (e.type !== 'change') return;
+    const c = CITIES.find((x) => x[0] === t.value);
+    const loc = c ? { city: c[0], lat: c[2], lon: c[3] } : { city: 'custom' };
+    Object.assign(S.settings.location, loc);
+    queue({ location: loc });
+    renderPage();
+    return;
+  }
+  if (t.dataset && t.dataset.disc) {
+    disc[t.dataset.disc] = t.value;
+    if (e.type === 'change' && t.tagName === 'SELECT') discSearch(1);
+    return;
+  }
+  if (t.id === 'search') { query = t.value; const pos = t.selectionStart; renderPage(); const s = $('#search'); s.focus(); s.setSelectionRange(pos, pos); return; }
+  if (t.dataset.mon !== undefined) {
+    if (e.type === 'change' && t.value) window.wm.apply(t.value, Number(t.dataset.mon));
+    return;
+  }
+  if (t.dataset.rule) {
+    if (e.type !== 'change') return;
+    const [n, field] = t.dataset.rule.split(':');
+    S.settings.schedule.rules[Number(n)][field] = t.value;
+    queue({ schedule: { rules: S.settings.schedule.rules } });
+    return;
+  }
+  if (!t.dataset.set) return;
+  if (e.type === 'input' && (t.type === 'checkbox' || t.tagName === 'SELECT')) return;
+  const kind = t.dataset.kind;
+  let v = kind === 'bool' ? t.checked : kind === 'num' ? Number(t.value) : t.value;
+  if (kind === 'num' && (t.value === '' || !Number.isFinite(v))) return;
+  if (/\.weight$/.test(t.dataset.set)) v = Number(v);
+  if (t.dataset.set === 'location.lat') v = Math.max(-90, Math.min(90, v));
+  if (t.dataset.set === 'location.lon') v = Math.max(-180, Math.min(180, v));
+  if (t.dataset.set.startsWith('location.') && Number.isFinite(v) && S.settings.location.city !== 'custom') {
+    S.settings.location.city = 'custom';
+    queue({ location: { city: 'custom' } });
+  }
+  if (t.dataset.set === 'panorama' && v) { S.settings.perMonitor = false; queue({ perMonitor: false }); }
+  if (t.dataset.set === 'perMonitor' && v) { S.settings.panorama = false; queue({ panorama: false }); }
+  setPath(S.settings, t.dataset.set, v);
+  queue(nested(t.dataset.set, v));
+  const out = document.getElementById('out-' + t.dataset.set.replace(/\./g, '-'));
+  if (out) out.textContent = v + (t.dataset.unit || '');
+  if (t.dataset.set.startsWith('clock.')) paintClockPreview();
+  if (t.dataset.rerender && e.type === 'change') renderPage();
+}
+document.addEventListener('input', onField);
+document.addEventListener('change', onField);
+
+// Drag & Drop (die Dateipfade liest das Preload-Skript)
+let dragDepth = 0;
+document.addEventListener('dragenter', () => { dragDepth++; $('#drop').classList.add('show'); });
+document.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#drop').classList.remove('show'); });
+document.addEventListener('drop', () => { dragDepth = 0; $('#drop').classList.remove('show'); });
+window.addEventListener('wm-dropped', (e) => toastAdded(e.detail || {}));
+
+// ---------------------------------------------------------------- Start
+function onEvent(ev) {
+  const keep = (pendingTimer || edPending()) ? S.settings : null;
+  S = ev.state;
+  if (keep) S.settings = keep;
+  applyFonts();
+  if (ev.reason === 'thumb') { patchThumb(ev.id); return; }
+  if (['library', 'current', 'fonts'].includes(ev.reason) || (ev.reason === 'update' && page === 'settings') || (ev.reason === 'status' && page === 'settings' && !document.activeElement.matches('input,select'))) renderPage();
+  renderChrome();
+}
+
+(async function boot() {
+  S = await window.wm.state();
+  window.wm.on(onEvent);
+  applyFonts();
+  renderChrome();
+  renderPage();
+  if (S.whatsNew && S.whatsNew.length) showNews(S.whatsNew, true);
+})();

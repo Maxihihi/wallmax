@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: https://th.wallhaven.cc; media-src file:; font-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Wallmax</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="titlebar">
+  <div class="brand"><img src="../../assets/logo.png" alt=""><span>Wallmax</span></div>
+  <div class="winbtns">
+    <button data-act="win-min" aria-label="Minimieren"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+    <button data-act="win-max" aria-label="Maximieren"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg></button>
+    <button data-act="win-close" class="close" aria-label="Schließen"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+</header>
+<div id="shell">
+  <nav id="nav">
+    <div id="navlist"></div>
+    <div id="transport"></div>
+  </nav>
+  <main>
+    <div id="banner"></div>
+    <div id="page"></div>
+  </main>
+</div>
+<div id="drop"><div>Dateien hier ablegen</div></div>
+<div id="toast"></div>
+<dialog id="dlg">
+  <p id="dlg-msg"></p>
+  <input id="dlg-input" type="text" maxlength="80">
+  <div class="dlg-btns"><button class="btn" id="dlg-cancel">Abbrechen</button><button class="btn primary" id="dlg-ok">OK</button></div>
+</dialog>
+<dialog id="wh-detail"></dialog>
+<dialog id="news"></dialog>
+<dialog id="diag">
+  <p><b>Diagnose</b></p>
+  <pre id="diag-text"></pre>
+  <div class="dlg-btns"><button class="btn" id="diag-copy">Kopieren</button><button class="btn primary" id="diag-close">Schließen</button></div>
+</dialog>
+<script src="../cursor/engine.js"></script>
+<script src="pixel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

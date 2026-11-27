@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wallmax Wallpaper</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; cursor: none; user-select: none; }
+  #stage { position: fixed; inset: 0; background: #000; }
+  #stage > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  #stage img, #stage video { object-fit: var(--fit, cover); }
+  #vig { position: fixed; inset: 0; pointer-events: none; opacity: 0;
+         background: radial-gradient(ellipse at center, rgba(0,0,0,0) 40%, rgba(0,0,0,.95) 100%); }
+  #clock { position: fixed; left: 0; top: 0; display: none; width: max-content; text-align: center;
+           pointer-events: none; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  #time, #date { white-space: nowrap; }
+  #fxc { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+  #grain { position: fixed; left: -50%; top: -50%; width: 200%; height: 200%; pointer-events: none; display: none; opacity: .14;
+           background-size: 160px 160px; animation: grain .6s steps(6) infinite; }
+  @keyframes grain { 0% { transform: translate(0,0); } 20% { transform: translate(-8%,5%); } 40% { transform: translate(6%,-9%); }
+                     60% { transform: translate(-4%,-3%); } 80% { transform: translate(9%,7%); } 100% { transform: translate(0,0); } }
+  #scan { position: fixed; inset: 0; pointer-events: none; display: none;
+          background: repeating-linear-gradient(to bottom, rgba(0,0,0,.30) 0, rgba(0,0,0,.30) 1px, transparent 1px, transparent 3px); }
+  #glitch { position: fixed; inset: 0; pointer-events: none; display: none; overflow: hidden; }
+  #glitch i { position: absolute; left: 0; right: 0; background: rgba(255,255,255,.16); mix-blend-mode: difference; }
+  #widgets { position: fixed; inset: 0; pointer-events: none; }
+  .wd { position: fixed; left: 0; top: 0; width: max-content; max-width: 60vw; pointer-events: none; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .wd .row { display: flex; justify-content: space-between; gap: 1.4em; white-space: nowrap; }
+  .wd .bar { height: .22em; background: rgba(255,255,255,.22); border-radius: .15em; margin: .12em 0 .55em; overflow: hidden; }
+  .wd .bar i { display: block; height: 100%; background: currentColor; }
+  .wd .big { font-size: 2.1em; line-height: 1.05; }
+  .wd .small { font-size: .62em; opacity: .72; }
+  .wd .pre { white-space: pre-wrap; word-break: break-word; }
+  #msg { position: fixed; left: 0; right: 0; bottom: 4vh; text-align: center; color: #777;
+         font: 16px 'Segoe UI', sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<canvas id="fxc"></canvas>
+<div id="grain"></div>
+<div id="scan"></div>
+<div id="glitch"></div>
+<div id="vig"></div>
+<div id="clock"><div id="time"></div><div id="date"></div></div>
+<div id="widgets"></div>
+<div id="msg"></div>
+<script src="wallpaper.js"></script>
+</body>
+</html>

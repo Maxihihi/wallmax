@@ -1,0 +1,49 @@
+{
+  "name": "wallmax",
+  "productName": "Wallmax",
+  "version": "1.1.9",
+  "description": "Wallmax - Live-Wallpaper für Windows",
+  "main": "src/main/main.js",
+  "author": "Maxi",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "release": "dotenv -- electron-builder --publish always"
+  },
+  "dependencies": {
+    "discord-rpc": "^4.0.1",
+    "electron-updater": "^6.3.9",
+    "koffi": "^2.9.0"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^7.4.2",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "de.maxi.wallmax",
+    "productName": "Wallmax",
+    "npmRebuild": false,
+    "directories": { "output": "dist" },
+    "files": ["src/**/*", "assets/**/*", "package.json", "config.json"],
+    "asarUnpack": ["**/node_modules/koffi/**"],
+    "fileAssociations": [
+      { "ext": "wallmax", "name": "Wallmax Wallpaper", "description": "Wallmax Wallpaper", "role": "Editor" }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "wallmax-setup.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      { "provider": "github", "owner": "maxihihi", "repo": "wallmax", "releaseType": "release" }
+    ]
+  }
+}

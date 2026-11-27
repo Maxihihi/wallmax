@@ -1,0 +1,16 @@
+{
+  "workerUrl": "https://api-wm.maxihihi-officall.workers.dev",
+  "authRequired": true,
+  "heartbeatSeconds": 120,
+  "offlineGraceDays": 7,
+
+  "discordClientId": "1571069063927439480",
+  "discordInvite": "https://discord.gg/aX4FxPEJUG",
+  "discordDownloadUrl": "https://github.com/maxihihi/wallmax/releases/latest",
+  "discordLargeImage": "wallmax_logo",
+  "discordSmallPlay": "play",
+  "discordSmallPause": "pause",
+
+  "defaultAdminId": "1479924807167508661",
+  "legalContact": "https://discord.gg/aX4FxPEJUG"
+}

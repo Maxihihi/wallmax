@@ -1,0 +1,62 @@
+# Wallmax
+
+Live-Wallpaper für Windows, gebaut mit Electron. Schwarz-weißes Design, Auto-Update über GitHub Releases.
+
+## Starten (Entwicklung)
+```
+npm install
+npm start
+```
+
+## Exe bauen
+```
+npm run build
+```
+Die Datei `wallmax-setup.exe` liegt danach im Ordner `dist/`.
+
+## Veröffentlichen mit Auto-Update
+1. GitHub-Repo `wallmax` anlegen (öffentlich). In `package.json` unter `build.publish` steht als Besitzer `maxihihi`, ändere das, falls dein GitHub-Name anders ist.
+2. Datei `.env` anlegen (Vorlage: `.env.example`) mit `GH_TOKEN=dein_token`.
+3. Version in der `package.json` hochzählen.
+4. `npm run release`
+
+## Discord (fest eingebaut)
+In `src/main/config.js` stehen der Server-Link (`DISCORD_INVITE`) und die Application-ID (`DISCORD_CLIENT_ID`). Nutzer können beides nicht ändern. Solange die ID leer ist, bleibt der Discord-Status aus.
+
+## Cursor
+Der Tab „Cursor“ hat zwei Teile: Effekte um den Mauszeiger (ein unsichtbares Fenster über dem Desktop) und ein Pixel-Editor für eigene Windows-Mauszeiger (auch animiert). Beim Beenden stellt Wallmax den Windows-Standard wieder her.
+
+## Anleitung für Worker und Bot
+Siehe `ANLEITUNG.md`.
+
+## Ordner
+- `src/main` Hauptprozess (Fenster, Tray, Updates, Discord, Windows-Schnittstelle)
+- `src/ui` Oberfläche
+- `src/wallpaper` Wallpaper-Fenster (Bild, Video, HTML, Audio, Uhr)
+- `assets` Logo und Tray-Icon, `build/icon.ico` App-Icon
+
+## Probleme?
+Einstellungen → Erweitert:
+- **Diagnose**: zeigt Windows-Version, Aufbau des Desktops und das Ergebnis des Anhängens. Mit "Kopieren" kannst du den Text weitergeben.
+- **Methode für den Desktop-Hintergrund**: Automatisch, Klassisch (Windows 10 / 11 bis 23H2) oder Raised Desktop (Windows 11 24H2 und neuer).
+- **Kompatibilitätsmodus**: schaltet die Grafikbeschleunigung aus (danach Wallmax neu starten).
+- **Protokolldatei**: enthält alle Fehler der App.
+
+## .wallmax-Dateien
+In der Bibliothek exportiert das Pfeil-Symbol am Wallpaper eine `name.wallmax`-Datei. Importieren geht über „Hinzufügen“, per Drag & Drop oder per Doppelklick auf die Datei (in der installierten Version). Bei HTML-Wallpapern wird nur die eine HTML-Datei mitgenommen, keine weiteren Bilder oder Skripte.
+
+## Entdecken (Wallhaven)
+Der Bereich „Entdecken“ durchsucht Wallhaven ohne Konto und ohne Key. Es werden nur jugendfreie Bilder angezeigt. Heruntergeladene Bilder landen in der Bibliothek und lassen sich nicht als .wallmax exportieren.
+
+## Discord-Status (Rich Presence)
+In `src/main/config.js` stehen Server-Link, Download-Link und Application-ID. Für Bilder im Status lädst du im Discord Developer Portal unter Rich Presence, Art Assets drei Bilder hoch (Dateien aus `discord-assets.zip`): `wallmax` (großes Bild), `play` und `pause` (kleine Symbole). Der Name der Discord-App erscheint als „Spielt ...“. Die Buttons sehen nur andere, dein eigener Client zeigt sie dir nicht.
+
+## HTML-Wallpaper und die Maus
+Wallmax schickt die Mausposition an HTML-Wallpaper:
+```js
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.wallmax === 'mouse') {
+    // e.data.x und e.data.y gehen von 0 bis 1, e.data.w und e.data.h sind die Bildschirmgröße
+  }
+});
+```
