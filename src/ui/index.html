@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: https://th.wallhaven.cc; media-src file:; font-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: https://th.wallhaven.cc https://cdn.discordapp.com; media-src file:; font-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Wallmax</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -18,13 +18,14 @@
 <div id="shell">
   <nav id="nav">
     <div id="navlist"></div>
-    <div id="transport"></div>
+    <div class="navbottom"><div id="acctbtn"></div><div id="transport"></div></div>
   </nav>
   <main>
     <div id="banner"></div>
     <div id="page"></div>
   </main>
 </div>
+<div id="login" hidden></div>
 <div id="drop"><div>Dateien hier ablegen</div></div>
 <div id="toast"></div>
 <dialog id="dlg">
@@ -34,6 +35,7 @@
 </dialog>
 <dialog id="wh-detail"></dialog>
 <dialog id="news"></dialog>
+<dialog id="legal"></dialog>
 <dialog id="diag">
   <p><b>Diagnose</b></p>
   <pre id="diag-text"></pre>

@@ -2,6 +2,15 @@
 // Änderungsverlauf: Neueste Version zuerst. Pro Version eine kurze Liste auf Deutsch.
 module.exports = [
   {
+    version: '1.3.0',
+    items: [
+      'Anmeldung mit Discord (nur Benutzername, ID und Profilbild, keine E-Mail) mit Lizenz- und Datenschutz-Fenster.',
+      'Neue Startseite mit Infos, Ankündigungen und einer kompakten Online-Liste.',
+      'Mein Account: Geräte ansehen und abmelden, Online-Liste ausblenden, Konto löschen.',
+      'Verwaltung für Admins: Ankündigungen, Nutzer sperren und entsperren, Einstellungen, weitere Admins.'
+    ]
+  },
+  {
     version: '1.2.0',
     items: [
       'Neuer Tab „Cursor“: Effekte um den Mauszeiger (Spur, Leuchten, Ring, Klick-Welle, Funken) auf dem ganzen Desktop.',

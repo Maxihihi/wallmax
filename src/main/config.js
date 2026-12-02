@@ -20,7 +20,7 @@ const c = Object.assign({}, defaults, json);
 module.exports = {
   raw: c,
   workerUrl: String(c.workerUrl || '').replace(/\/+$/, ''),
-  authRequired: c.authRequired !== false,
+  authRequired: c.authRequired !== false && !process.env.WALLMAX_NO_AUTH,
   heartbeatSeconds: Math.max(30, Number(c.heartbeatSeconds) || 120),
   offlineGraceDays: Math.max(0, Number(c.offlineGraceDays) || 7),
   legalContact: String(c.legalContact || ''),

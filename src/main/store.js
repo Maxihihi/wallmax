@@ -5,6 +5,7 @@ const { app } = require('electron');
 
 const DEFAULTS = {
   meta: { lastSeenVersion: '' },
+  auth: null,
   library: [],
   current: { default: null, monitors: {} },
   settings: {

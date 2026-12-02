@@ -1,7 +1,7 @@
 {
   "name": "wallmax",
   "productName": "Wallmax",
-  "version": "1.1.9",
+  "version": "1.2.0",
   "description": "Wallmax - Live-Wallpaper für Windows",
   "main": "src/main/main.js",
   "author": "Maxi",

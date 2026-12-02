@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let S = null;                // Zustand vom Hauptprozess
-let page = 'library';
+let page = 'home';
 let filter = 'all';
 let query = '';
 let pending = {};
@@ -23,6 +23,7 @@ const ICON = {
   edit: ln('<path d="M4 20h4L19 9l-4-4L4 16z"/>'),
   share: ln('<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 14v5h14v-5"/>'),
   cursor: ln('<path d="M5 3l14 8-6 2-3 6z"/>'),
+  home: ln('<path d="M4 11l8-7 8 7v9a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/>'),
   widget: ln('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="4" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/><rect x="4" y="14" width="7" height="6" rx="1.5"/>'),
   search: ln('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'),
   down: ln('<path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 19h14"/>'),
@@ -919,8 +920,189 @@ function pageCursor() {
   </div>`;
 }
 
-const PAGES = { library: pageLibrary, discover: pageDiscover, look: pageLook, widgets: pageWidgets, cursor: pageCursor, auto: pageAuto, settings: pageSettings };
-const NAV = [['library', 'Bibliothek', 'grid'], ['discover', 'Entdecken', 'search'], ['look', 'Anzeige', 'look'], ['widgets', 'Widgets', 'widget'], ['cursor', 'Cursor', 'cursor'], ['auto', 'Automatik', 'auto'], ['settings', 'Einstellungen', 'gear']];
+// --------------------------------------------- Anmeldung, Startseite, Konto, Verwaltung
+const ERR_TEXT = {
+  session_expired: 'Deine Sitzung ist abgelaufen. Bitte melde dich neu an.',
+  offline_too_long: 'Wallmax konnte den Server zu lange nicht erreichen. Verbinde dich mit dem Internet und melde dich an.',
+  login_timeout: 'Die Anmeldung hat zu lange gedauert. Bitte versuche es noch einmal.',
+  login_expired: 'Der Anmelde-Link ist abgelaufen. Bitte versuche es noch einmal.',
+  browser_failed: 'Der Browser konnte nicht geöffnet werden.'
+};
+const API_ERR = {
+  forbidden: 'Dafür fehlt die Berechtigung.', cannot_ban_admin: 'Admins können nicht gesperrt werden.', bad_id: 'Das ist keine gültige Discord-ID.',
+  title_required: 'Bitte gib einen Titel ein.', invite_must_be_https: 'Der Link muss mit https:// beginnen.', unreachable: 'Der Server ist nicht erreichbar.',
+  cannot_remove_super_admin: 'Dieser Haupt-Admin kann nicht entfernt werden.', too_large: 'Der Text ist zu lang.', rate_limited: 'Zu viele Anfragen, bitte kurz warten.'
+};
+const apiMsg = (r) => API_ERR[r.json && r.json.error] || ('Fehler: ' + ((r.json && r.json.error) || r.status));
+
+const avatarUrl = (u, size) => (u && u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=${size || 64}` : null);
+const nameOf = (u) => (u && (u.globalName || u.username)) || '?';
+function avatarHtml(u, cls) {
+  const url = avatarUrl(u);
+  return url ? `<img class="av ${cls || ''}" src="${esc(url)}" alt="">` : `<span class="av ph ${cls || ''}">${esc(nameOf(u).slice(0, 1).toUpperCase())}</span>`;
+}
+const fmtDate = (sec) => (sec ? new Date(sec * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'nie');
+function ago(sec) {
+  if (!sec) return 'nie';
+  const d = Math.max(0, Math.floor(Date.now() / 1000) - sec);
+  if (d < 90) return 'gerade eben';
+  if (d < 5400) return `vor ${Math.round(d / 60)} Min.`;
+  if (d < 129600) return `vor ${Math.round(d / 3600)} Std.`;
+  return `vor ${Math.round(d / 86400)} Tagen`;
+}
+
+function navItems() { return S.auth && S.auth.admin ? [...NAV, ['admin', 'Verwaltung', 'gear']] : NAV; }
+
+const LEGAL = {
+  license: {
+    title: 'Lizenz',
+    parts: [
+      ['Nutzung', 'Wallmax ist kostenlos für die private, nicht kommerzielle Nutzung. Du darfst die App installieren und auf deinen eigenen Geräten verwenden.'],
+      ['Nicht erlaubt', 'Wallmax darf nicht verkauft, nicht als eigenes Produkt weitergegeben und nicht mit entfernten Hinweisen veröffentlicht werden. Veränderte Versionen dürfen nicht unter dem Namen Wallmax verbreitet werden. Die Anmeldung und Sperren dürfen nicht umgangen werden.'],
+      ['Inhalte von Dritten', 'Wallpaper von Wallhaven und Wetterdaten von Open-Meteo.com gehören den jeweiligen Urhebern und unterliegen deren Bedingungen. Nutze heruntergeladene Bilder nur privat. Deine eigenen Dateien bleiben deine.'],
+      ['Haftung', 'Wallmax wird ohne Garantie bereitgestellt, so wie es ist. Für Schäden oder Datenverlust durch die Nutzung wird, soweit gesetzlich zulässig, nicht gehaftet.'],
+      ['Sperren', 'Bei Verstößen gegen die Regeln kann dein Zugang zu Wallmax gesperrt werden.'],
+      ['Bausteine', 'Wallmax nutzt unter anderem Electron (MIT-Lizenz), koffi und weitere Open-Source-Bausteine unter ihren jeweiligen Lizenzen.']
+    ]
+  },
+  privacy: {
+    title: 'Datenschutz',
+    parts: [
+      ['Verantwortlich', 'Kontakt für Fragen zum Datenschutz: {contact}'],
+      ['Was gespeichert wird', 'Bei der Anmeldung über Discord speichert Wallmax auf seinem Server nur deine Discord-ID, deinen Benutzernamen, deinen Anzeigenamen und die Kennung deines Profilbilds. Pro angemeldetem Gerät kommen dazu: der Gerätename (Computername), das Betriebssystem, die Wallmax-Version, der Zeitpunkt der Anmeldung und der letzten Aktivität. Bei einer Sperre wird der Grund gespeichert.'],
+      ['Was nicht gespeichert wird', 'Es wird keine E-Mail-Adresse abgefragt oder gespeichert (Wallmax fragt bei Discord nur die Berechtigung „identify“ an). Es gibt kein Passwort. Wallmax speichert selbst keine IP-Adressen. Beim technischen Betrieb des Servers verarbeitet der Hosting-Anbieter Cloudflare Verbindungsdaten.'],
+      ['Wofür', 'Für die Anmeldung, die Geräteübersicht in deinem Konto, die Liste der Nutzer, die gerade online sind, Ankündigungen und das Sperren bei Regelverstößen.'],
+      ['Online-Liste', 'Andere Nutzer sehen deinen Namen und dein Profilbild in der Online-Liste, solange du die App geöffnet hast. Mit dem Schalter „In der Online-Liste nicht anzeigen“ in „Mein Account“ blendest du dich aus.'],
+      ['Deine Rechte', 'In „Mein Account“ kannst du fremde Geräte abmelden und mit „Konto und Daten löschen“ alles löschen, was zu deinem Konto gespeichert ist. Gesperrte Konten bleiben als Eintrag bestehen, damit die Sperre nicht durch Löschen umgangen wird. Für Auskunft oder Berichtigung wende dich an den Kontakt oben.'],
+      ['Auf deinem PC', 'Bibliothek, Einstellungen, Profile und deine Zeichnungen bleiben auf deinem Computer und werden nicht übertragen.'],
+      ['Dienste', 'Discord (Anmeldung), Cloudflare (Server), optional Wallhaven (Wallpaper-Suche) und Open-Meteo (Wetter). Bei Wallhaven und Open-Meteo werden nur deine Suchbegriffe beziehungsweise der gerundete Standort übertragen.']
+    ]
+  }
+};
+
+function showLegal(key) {
+  const L = LEGAL[key];
+  const dlg = $('#legal');
+  dlg.innerHTML = `<p><b>${L.title}</b></p><div class="newslist">${L.parts.map(([h, t]) => `<h3>${esc(h)}</h3><p style="margin:0;color:var(--muted)">${esc(t.replace('{contact}', (S.appConfig && S.appConfig.legalContact) || 'siehe Discord-Server'))}</p>`).join('')}</div><div class="dlg-btns"><button class="btn primary" id="legal-close">Schließen</button></div>`;
+  $('#legal-close').onclick = () => dlg.close();
+  dlg.showModal();
+}
+
+function renderLogin() {
+  const el = $('#login');
+  const a = S.auth;
+  const show = a.enabled && !a.allowed;
+  el.hidden = !show;
+  if (!show) { el.innerHTML = ''; return; }
+  const checking = a.status === 'checking';
+  el.innerHTML = `<div class="loginbox"><img class="loginlogo" src="../../assets/logo.png" alt="">
+    <h1>Willkommen bei Wallmax</h1>
+    <p class="sub">Melde dich mit Discord an, um Wallmax zu nutzen. Wallmax erhält dabei nur deinen Benutzernamen, deine Discord-ID und dein Profilbild, keine E-Mail-Adresse.</p>
+    ${a.status === 'banned' ? `<div class="note warn"><p><b>Dein Konto ist gesperrt.</b><br>${esc(a.reason || 'Es wurde kein Grund angegeben.')}</p></div>` : ''}
+    ${a.error && ERR_TEXT[a.error] ? `<div class="note warn"><p>${esc(ERR_TEXT[a.error])}</p></div>` : ''}
+    ${a.status === 'waiting' ? '<p class="sub">Warte auf Discord ... Melde dich im Browser an und komm danach hierher zurück.</p><button class="btn" data-act="loginCancel">Abbrechen</button>'
+      : checking ? '<p class="sub">Anmeldung wird geprüft ...</p>' : '<button class="btn primary big" data-act="login">Mit Discord anmelden</button>'}
+    <div class="legalrow"><button class="btn small" data-act="legal" data-k="license">Lizenz</button><button class="btn small" data-act="legal" data-k="privacy">Datenschutz</button></div></div>`;
+}
+
+function renderAcctButton() {
+  const a = S.auth;
+  const box = $('#acctbtn');
+  if (!a.enabled || !a.user) { box.innerHTML = ''; return; }
+  box.innerHTML = `<button class="acct${page === 'account' ? ' on' : ''}" data-act="nav" data-page="account">${avatarHtml(a.user)}<span class="nm"><b>${esc(nameOf(a.user))}</b><span>Mein Account</span></span></button>`;
+}
+
+function pageHome() {
+  const h = S.home;
+  const a = S.auth;
+  const invite = (h && h.settings && h.settings.discordInvite) || (S.appConfig && S.appConfig.discordInvite) || '';
+  const info = (h && h.settings && h.settings.appInfo) || 'Wallmax zeigt Videos, Bilder, GIFs und eigene Seiten als Live-Wallpaper hinter deinen Desktop-Symbolen. Dazu gibt es Widgets, Mauszeiger-Effekte und vieles mehr.';
+  const anns = h && h.announcements ? h.announcements : [];
+  const online = h && h.online ? h.online : [];
+  const count = h ? h.onlineCount : 0;
+  const shown = online.slice(0, 10);
+  const annHtml = anns.length
+    ? anns.map((x) => `<div class="annc"><h3>${esc(x.title)}</h3>${x.body ? `<p>${esc(x.body)}</p>` : ''}<div class="meta2"><span>${esc(x.author || 'Team')} · ${esc(fmtDate(x.createdAt))}</span></div></div>`).join('')
+    : '<div class="empty"><b>Keine Ankündigungen</b>Sobald es Neuigkeiten gibt, stehen sie hier.</div>';
+  return `<h1>Startseite</h1><p class="sub">${a.user ? 'Schön, dass du da bist, ' + esc(nameOf(a.user)) + '.' : 'Willkommen bei Wallmax.'}${a.status === 'offline' ? ' Gerade ohne Verbindung zum Server, es werden die letzten bekannten Daten gezeigt.' : ''}</p>
+  <div class="homegrid"><div>
+    <div class="panel pad"><b>Über Wallmax</b><p class="infotext">${esc(info)}</p>
+      ${invite ? `<button class="btn" data-act="openUrl" data-url="${esc(invite)}">Discord-Server beitreten</button>` : ''}<span class="verbadge">Version ${esc((S.appConfig && S.appConfig.version) || S.version)}</span></div>
+    <h2>Ankündigungen</h2>${annHtml}
+  </div>
+  <aside class="onlinebox" aria-label="Online"><header><span>Online</span><span class="cnt">${count}</span></header>
+    ${shown.length ? shown.map((u) => `<div class="onl">${avatarHtml(u, 'sm')}<span class="n">${esc(nameOf(u))}</span></div>`).join('') : '<div class="more">Gerade niemand zu sehen.</div>'}
+    ${count > shown.length ? `<div class="more">+ ${count - shown.length} weitere</div>` : ''}</aside></div>`;
+}
+
+const acc = { me: null, error: '', stale: false };
+async function loadAccount() {
+  acc.stale = false;
+  if (!S.auth.enabled || !S.auth.user) return;
+  const r = await window.wm.api('GET', '/api/me');
+  if (r.status === 200) { acc.me = r.json; acc.error = ''; } else { acc.error = apiMsg(r); }
+  if (page === 'account') renderPage();
+}
+
+function pageAccount() {
+  const a = S.auth;
+  if (!a.user) return '<h1>Mein Account</h1><p class="sub">Du bist nicht angemeldet.</p>';
+  const sessions = acc.me ? acc.me.sessions : [];
+  const devs = sessions.length
+    ? sessions.map((s) => `<div class="dev"><div><b>${esc(s.device || 'Unbekanntes Gerät')}</b>${s.current ? '<span class="tag">Dieses Gerät</span>' : ''}<small>${esc(s.os || '')}${s.appVersion ? ' · Wallmax ' + esc(s.appVersion) : ''} · zuletzt aktiv ${esc(ago(s.lastSeen))}</small></div>${s.current ? '' : `<button class="btn small" data-act="accRevoke" data-id="${esc(s.id)}">Abmelden</button>`}</div>`).join('')
+    : `<div class="dev"><small>${esc(acc.error || 'Geräte werden geladen ...')}</small></div>`;
+  return `<h1>Mein Account</h1><p class="sub">Dein Discord-Konto in Wallmax.</p>
+  <div class="panel"><div class="accrow">${avatarHtml(a.user, 'big')}<div class="who"><b>${esc(nameOf(a.user))}</b><span>@${esc(a.user.username)}</span><br><span>Discord-ID ${esc(a.user.id)}</span></div>
+    <button class="btn small" data-act="accCopy" style="margin-left:auto">ID kopieren</button></div></div>
+  <h2>Privatsphäre</h2><div class="panel"><div class="row"><div class="lbl">In der Online-Liste nicht anzeigen<div class="hint">Dann sehen andere nicht, dass du Wallmax gerade geöffnet hast.</div></div>
+    <label class="switch"><input type="checkbox" data-acc="hidden" ${a.hidden ? 'checked' : ''}><span></span></label></div></div>
+  <h2>Angemeldete Geräte</h2><div class="panel">${devs}</div>
+  <h2>Konto</h2><div class="panel">
+    <div class="row"><div class="lbl">Rechtliches</div><div class="ctl"><button class="btn" data-act="legal" data-k="license">Lizenz</button><button class="btn" data-act="legal" data-k="privacy">Datenschutz</button></div></div>
+    <div class="row"><div class="lbl">Auf diesem Gerät abmelden</div><button class="btn" data-act="accLogout">Abmelden</button></div>
+    <div class="row"><div class="lbl">Konto und Daten löschen<div class="hint">Löscht alles, was zu deinem Konto auf dem Server gespeichert ist, und meldet alle Geräte ab.</div></div><button class="btn danger" data-act="accDelete">Löschen</button></div></div>`;
+}
+
+const adm = { q: '', users: [], total: 0, settings: null, error: '', stale: false };
+async function loadAdmin(append) {
+  adm.stale = false;
+  if (!S.auth.admin) return;
+  const offset = append ? adm.users.length : 0;
+  const [u, st] = await Promise.all([
+    window.wm.api('GET', `/api/admin/users?limit=50&offset=${offset}&q=${encodeURIComponent(adm.q)}`),
+    window.wm.api('GET', '/api/admin/settings')
+  ]);
+  if (u.status === 200) { adm.users = append ? adm.users.concat(u.json.users) : u.json.users; adm.total = u.json.total; adm.error = ''; } else adm.error = apiMsg(u);
+  if (st.status === 200) adm.settings = st.json;
+  if (page === 'admin') renderPage();
+}
+
+function pageAdmin() {
+  if (!S.auth.admin) return '<h1>Verwaltung</h1><p class="sub">Dafür fehlt dir die Berechtigung.</p>';
+  const anns = (S.home && S.home.announcements) || [];
+  const st = adm.settings;
+  const users = adm.users.map((u) => `<div class="urow">${avatarHtml(u, 'sm')}<div style="min-width:0"><b>${esc(nameOf(u))}</b> <span class="dot${u.online ? ' on' : ''}" title="${u.online ? 'Online' : 'Offline'}"></span>
+      <small>${esc(u.id)} · ${u.devices} Gerät${u.devices === 1 ? '' : 'e'} · zuletzt ${esc(ago(u.lastSeen))}${u.hidden ? ' · versteckt' : ''}</small>${u.banned ? `<small class="banned">Gesperrt: ${esc(u.banReason || 'ohne Grund')}</small>` : ''}</div>
+      ${u.banned ? `<button class="btn small" data-act="admUnban" data-id="${esc(u.id)}">Entsperren</button>` : `<button class="btn small danger" data-act="admBan" data-id="${esc(u.id)}" data-name="${esc(nameOf(u))}">Sperren</button>`}<span></span></div>`).join('');
+  return `<h1>Verwaltung</h1><p class="sub">Ankündigungen, Nutzer und Einstellungen von Wallmax.${adm.error ? ' <span style="color:#ff8a3d">' + esc(adm.error) + '</span>' : ''}</p>
+  <h2>Ankündigung veröffentlichen</h2><div class="panel"><div class="annform">
+    <input type="text" id="admtitle" maxlength="120" placeholder="Titel">
+    <textarea id="admbody" maxlength="2000" rows="4" placeholder="Text (optional)"></textarea>
+    <div><button class="btn primary" data-act="admAnnounce">Veröffentlichen</button></div></div></div>
+  ${anns.length ? '<h2>Aktuelle Ankündigungen</h2>' + anns.map((x) => `<div class="annc"><h3>${esc(x.title)}</h3>${x.body ? `<p>${esc(x.body)}</p>` : ''}<div class="meta2"><span>${esc(x.author || '')} · ${esc(fmtDate(x.createdAt))}</span><button class="btn small danger" data-act="admDelAnn" data-id="${x.id}">Löschen</button></div></div>`).join('') : ''}
+  <h2>Nutzer (${adm.total})</h2><div class="panel"><div class="row"><input type="search" id="admq" placeholder="Name oder Discord-ID suchen" value="${esc(adm.q)}" style="width:280px"><button class="btn" data-act="admSearch">Suchen</button></div>
+    ${users || '<div class="dev"><small>Keine Nutzer gefunden.</small></div>'}
+    ${adm.users.length < adm.total ? '<div class="row"><button class="btn" data-act="admMore">Mehr laden</button></div>' : ''}</div>
+  <h2>Einstellungen</h2><div class="panel">
+    ${st ? `<div class="row"><div class="lbl">Discord-Einladungslink</div><input type="text" class="wide" id="admsinvite" value="${esc(st.discordInvite)}" placeholder="https://..."></div>
+    <div class="row"><div class="lbl">Info-Text der Startseite</div><textarea id="admsinfo" rows="3" maxlength="1500">${esc(st.appInfo)}</textarea></div>
+    <div class="row"><div class="lbl"></div><button class="btn primary" data-act="admSaveSettings">Speichern</button></div>` : '<div class="dev"><small>Wird geladen ...</small></div>'}</div>
+  ${st ? `<h2>Admins</h2><div class="panel">${st.admins.map((x) => `<div class="dev"><div><b>${esc(x.id)}</b>${x.super ? '<span class="tag">Haupt-Admin</span>' : ''}</div>${x.super ? '' : `<button class="btn small danger" data-act="admRmAdmin" data-id="${esc(x.id)}">Entfernen</button>`}</div>`).join('')}
+    <div class="row"><input type="text" id="admnewadmin" placeholder="Discord-ID eines neuen Admins" style="width:280px"><button class="btn" data-act="admAddAdmin">Hinzufügen</button></div></div>` : ''}`;
+}
+
+const PAGES = { home: pageHome, account: pageAccount, admin: pageAdmin, library: pageLibrary, discover: pageDiscover, look: pageLook, widgets: pageWidgets, cursor: pageCursor, auto: pageAuto, settings: pageSettings };
+const NAV = [['home', 'Startseite', 'home'], ['library', 'Bibliothek', 'grid'], ['discover', 'Entdecken', 'search'], ['look', 'Anzeige', 'look'], ['widgets', 'Widgets', 'widget'], ['cursor', 'Cursor', 'cursor'], ['auto', 'Automatik', 'auto'], ['settings', 'Einstellungen', 'gear']];
 
 // ------------------------------------------------------------- Rendern
 function renderPage() {
@@ -930,6 +1112,8 @@ function renderPage() {
   $('main').scrollTop = top;
   if (page === 'library') ensureThumbs();
   stopRam();
+  if (page === 'account' && acc.stale) loadAccount();
+  if (page === 'admin' && adm.stale) loadAdmin();
   stopEdPreview();
   stopFxPreview();
   if (page === 'cursor') initCursorPage();
@@ -941,7 +1125,7 @@ function renderPage() {
 const REASON = { manual: 'Pausiert', game: 'Pausiert (Vollbild-App)', battery: 'Pausiert (Akku)', lock: 'Pausiert (gesperrt)', maximized: 'Pausiert (Fenster maximiert)' };
 
 function renderChrome() {
-  $('#navlist').innerHTML = NAV.map(([id, t, ic]) => `<button class="navitem${page === id ? ' on' : ''}" data-act="nav" data-page="${id}">${ICON[ic]}<span>${t}</span></button>`).join('');
+  $('#navlist').innerHTML = navItems().map(([id, t, ic]) => `<button class="navitem${page === id ? ' on' : ''}" data-act="nav" data-page="${id}">${ICON[ic]}<span>${t}</span></button>`).join('');
   const cur = S.library.find((i) => i.id === S.current.default);
   const status = S.paused ? (REASON[S.pauseReasons[0]] || 'Pausiert') : (cur ? 'Läuft' : 'Kein Wallpaper aktiv');
   $('#transport').innerHTML = `<div class="now"><b>${esc(cur ? cur.name : 'Wallmax')}</b>${esc(status)}</div>
@@ -951,6 +1135,8 @@ function renderChrome() {
       <button data-act="next" aria-label="Weiter">${ICON.next}</button>
       <button data-act="mute" aria-label="Stumm">${S.muted ? ICON.mute : ICON.vol}</button>
     </div>`;
+  renderLogin();
+  renderAcctButton();
   const notes = [];
   if (S.attachFailed) {
     notes.push(`<div class="note warn"><p>Das Wallpaper konnte nicht hinter die Desktop-Symbole gesetzt werden.<br><span style="color:var(--muted)">${esc(S.attach.error || 'Unbekannter Fehler')}</span></p>
@@ -1126,6 +1312,8 @@ window.addEventListener('resize', paintClockPreview);
 const ACTIONS = {
   nav: (el) => {
     page = el.dataset.page;
+    if (page === 'account') acc.stale = true;
+    if (page === 'admin') adm.stale = true;
     renderPage();
     renderChrome();
     if (page === 'discover' && !disc.loaded && !disc.loading) discSearch(1);
@@ -1217,6 +1405,57 @@ const ACTIONS = {
     toast('Windows-Mauszeiger wiederhergestellt');
     renderPage();
   },
+  login: async () => { const r = await window.wm.authLogin(); if (r && r.ok === false) toast('Anmeldung nicht möglich.'); },
+  loginCancel: () => window.wm.authCancel(),
+  legal: (el) => showLegal(el.dataset.k),
+  accCopy: async () => { await window.wm.copy(S.auth.user.id); toast('Discord-ID kopiert'); },
+  accLogout: async () => { await window.wm.authLogout(); },
+  accRevoke: async (el) => {
+    const r = await window.wm.api('POST', '/api/me/sessions/revoke', { id: el.dataset.id });
+    toast(r.status === 200 ? 'Gerät abgemeldet' : apiMsg(r));
+    loadAccount();
+  },
+  accDelete: async () => {
+    if (!(await askDialog('Konto und alle gespeicherten Daten auf dem Server wirklich löschen? Das lässt sich nicht rückgängig machen.', '', false))) return;
+    const r = await window.wm.api('POST', '/api/me/delete', {});
+    if (r.status === 200) { toast('Konto gelöscht'); await window.wm.authLogout(); } else toast(apiMsg(r));
+  },
+  admAnnounce: async () => {
+    const title = $('#admtitle').value.trim();
+    if (!title) return toast('Bitte gib einen Titel ein.');
+    const r = await window.wm.api('POST', '/api/admin/announcements', { title, body: $('#admbody').value });
+    if (r.status === 200) { toast('Ankündigung veröffentlicht'); await window.wm.authRefresh(); } else toast(apiMsg(r));
+  },
+  admDelAnn: async (el) => {
+    const r = await window.wm.api('DELETE', '/api/admin/announcements/' + el.dataset.id);
+    if (r.status === 200) { toast('Ankündigung gelöscht'); await window.wm.authRefresh(); renderPage(); } else toast(apiMsg(r));
+  },
+  admSearch: () => { adm.q = $('#admq').value.trim(); loadAdmin(false); },
+  admMore: () => loadAdmin(true),
+  admBan: async (el) => {
+    const reason = await askDialog(`Grund für die Sperre von ${el.dataset.name}:`, '', true);
+    if (reason === null) return;
+    const r = await window.wm.api('POST', '/api/admin/ban', { id: el.dataset.id, reason });
+    toast(r.status === 200 ? 'Nutzer gesperrt' : apiMsg(r));
+    loadAdmin(false);
+  },
+  admUnban: async (el) => {
+    const r = await window.wm.api('POST', '/api/admin/unban', { id: el.dataset.id });
+    toast(r.status === 200 ? 'Sperre aufgehoben' : apiMsg(r));
+    loadAdmin(false);
+  },
+  admSaveSettings: async () => {
+    const r = await window.wm.api('PUT', '/api/admin/settings', { discordInvite: $('#admsinvite').value.trim(), appInfo: $('#admsinfo').value });
+    if (r.status === 200) { adm.settings = r.json; toast('Gespeichert'); await window.wm.authRefresh(); } else toast(apiMsg(r));
+  },
+  admAddAdmin: async () => {
+    const r = await window.wm.api('POST', '/api/admin/admins', { id: $('#admnewadmin').value.trim() });
+    if (r.status === 200) { adm.settings = r.json; toast('Admin hinzugefügt'); renderPage(); } else toast(apiMsg(r));
+  },
+  admRmAdmin: async (el) => {
+    const r = await window.wm.api('DELETE', '/api/admin/admins/' + el.dataset.id);
+    if (r.status === 200) { adm.settings = r.json; toast('Admin entfernt'); renderPage(); } else toast(apiMsg(r));
+  },
   discSearch: () => discSearch(1),
   discPage: (el) => discSearch((disc.meta ? disc.meta.page : 1) + Number(el.dataset.d)),
   discCat: (el) => {
@@ -1294,6 +1533,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'disc-q') { e.preventDefault(); discSearch(1); return; }
+  if (e.key === 'Enter' && e.target.id === 'admq') { e.preventDefault(); ACTIONS.admSearch(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('card')) {
     e.preventDefault();
     ACTIONS.apply(e.target);
@@ -1302,6 +1542,12 @@ document.addEventListener('keydown', (e) => {
 
 function onField(e) {
   const t = e.target;
+  if (t.dataset && t.dataset.acc === 'hidden') {
+    if (e.type !== 'change') return;
+    S.auth.hidden = t.checked;
+    window.wm.api('POST', '/api/me/privacy', { hidden: t.checked }).then((r) => { if (r.status !== 200) toast(apiMsg(r)); window.wm.authRefresh(); });
+    return;
+  }
   if (t.dataset && t.dataset.ed) {
     const s = edSlot();
     if (t.dataset.ed === 'color') { ed.color = t.value; return; }
@@ -1399,12 +1645,20 @@ document.addEventListener('drop', () => { dragDepth = 0; $('#drop').classList.re
 window.addEventListener('wm-dropped', (e) => toastAdded(e.detail || {}));
 
 // ---------------------------------------------------------------- Start
+let lastAuthKey = '';
 function onEvent(ev) {
   const keep = (pendingTimer || edPending()) ? S.settings : null;
   S = ev.state;
   if (keep) S.settings = keep;
   applyFonts();
   if (ev.reason === 'thumb') { patchThumb(ev.id); return; }
+  if (ev.reason === 'auth') {
+    const key = [S.auth.status, S.auth.allowed, S.auth.admin, S.auth.user && S.auth.user.id].join('|');
+    if (key !== lastAuthKey) { lastAuthKey = key; if (!navItems().some((n) => n[0] === page) && page !== 'account') page = 'home'; renderPage(); }
+    else if (page === 'home') renderPage();
+    renderChrome();
+    return;
+  }
   if (['library', 'current', 'fonts'].includes(ev.reason) || (ev.reason === 'update' && page === 'settings') || (ev.reason === 'status' && page === 'settings' && !document.activeElement.matches('input,select'))) renderPage();
   renderChrome();
 }

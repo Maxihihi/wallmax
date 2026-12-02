@@ -1,7 +1,7 @@
 'use strict';
 const {
   app, BrowserWindow, Tray, Menu, ipcMain, dialog, screen, shell,
-  nativeImage, powerMonitor, globalShortcut, clipboard, nativeTheme
+  nativeImage, powerMonitor, globalShortcut, clipboard, nativeTheme, safeStorage
 } = require('electron');
 const os = require('os');
 const path = require('path');
@@ -21,6 +21,7 @@ const looklib = require('./look');
 const sources = require('./sources');
 const changelog = require('./changelog');
 const cursorfile = require('./cursorfile');
+const { createAuth } = require('./auth');
 
 // Wallpaper-Fenster hinter den Icons gelten für Chromium sonst als "verdeckt" und frieren ein.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -93,6 +94,8 @@ let lastCursor = { x: -1, y: -1 };
 let lastDayState = null;
 let dayTimer = null;
 let whatsNew = null;
+let auth = null;
+let lastAllowed = null;
 const curWins = new Map();           // displayId -> Overlay-Fenster für die Mauszeiger-Effekte
 let curTimer = null;
 let curLast = { x: -1, y: -1 };
@@ -101,6 +104,16 @@ let ptrTimer = null;
 let ptrStatus = { ok: true, message: '' };
 
 const S = () => data.settings;
+const authAllowed = () => !auth || auth.allowed();
+
+function deviceInfo() {
+  const rel = parseInt(String(os.release()).split('.')[2], 10) || 0;
+  return {
+    name: String(os.hostname() || 'PC').slice(0, 60),
+    os: process.platform === 'win32' ? 'Windows ' + (rel >= 22000 ? '11' : '10') : String(os.type()).slice(0, 60),
+    appVersion: app.getVersion()
+  };
+}
 
 function log(...args) {
   try {
@@ -262,6 +275,7 @@ function createWallpaperWindow(display) {
 }
 
 function syncWindowsInner() {
+  if (!authAllowed()) { closeAllWallpaperWindows(); return; }
   const s = S();
   const displays = screen.getAllDisplays();
   const def = itemFor(null);
@@ -452,7 +466,7 @@ function setupDayNight() {
 
 // ---- Mauszeiger: Effekte (Overlay-Fenster) und eigene Mauszeiger
 function cursorFxWanted() {
-  return !!S().cursor.fx.enabled && !gameActive && !reasons.has('lock');
+  return !!S().cursor.fx.enabled && !gameActive && !reasons.has('lock') && authAllowed();
 }
 
 function pushCursorState() {
@@ -519,7 +533,7 @@ function applyPointers() {
   const p = S().cursor.pointer;
   try {
     native.restoreCursors();
-    if (!p.enabled) { ptrStatus = { ok: true, message: '' }; broadcast('status'); return; }
+    if (!p.enabled || !authAllowed()) { ptrStatus = { ok: true, message: '' }; broadcast('status'); return; }
     let n = 0;
     for (const slot of cursorfile.SLOTS) {
       const enc = cursorfile.encode(p.slots[slot.key]);
@@ -540,6 +554,20 @@ function applyPointers() {
 function applyPointersSoon() {
   clearTimeout(ptrTimer);
   ptrTimer = setTimeout(applyPointers, 600);
+}
+
+function onAuthChanged() {
+  const allowed = authAllowed();
+  if (allowed !== lastAllowed) {
+    lastAllowed = allowed;
+    syncWindows();
+    setupCursorFx();
+    if (S().cursor.pointer.enabled) applyPointersSoon();
+    discordSync(true);
+    rebuildTray();
+    if (!allowed) openUI();
+  }
+  broadcast('auth');
 }
 
 function resetWallpaperWindows() {
@@ -809,7 +837,7 @@ function discordSync(force) {
   const d = S().discord;
   const clientId = String(config.DISCORD_CLIENT_ID || '').trim();
   if (force) discordStop();
-  if (!d.enabled || !/^\d{15,25}$/.test(clientId)) {
+  if (!d.enabled || !authAllowed() || !/^\d{15,25}$/.test(clientId)) {
     discordStop();
     broadcast('status');
     return;
@@ -911,6 +939,10 @@ function rebuildTray() {
     tray.setToolTip('Wallmax');
     tray.on('double-click', openUI);
   }
+  if (!authAllowed()) {
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Anmelden', click: openUI }, { type: 'separator' }, { label: 'Beenden', click: () => app.quit() }]));
+    return;
+  }
   const favs = data.library.filter((i) => i.fav).slice(0, 10);
   const tpl = [
     { label: 'Wallmax öffnen', click: openUI },
@@ -996,6 +1028,12 @@ function uiState() {
     })(),
     themeDark: nativeTheme.shouldUseDarkColors,
     whatsNew,
+    auth: auth ? {
+      enabled: auth.enabled, status: auth.state.status, allowed: auth.allowed(), user: auth.state.user,
+      admin: auth.isAdmin(), hidden: auth.state.hidden, reason: auth.state.reason, error: auth.state.error
+    } : { enabled: false, status: 'disabled', allowed: true, user: null, admin: false, hidden: false, reason: '', error: '' },
+    home: auth ? auth.state.home : null,
+    appConfig: { legalContact: config.legalContact, discordInvite: config.DISCORD_INVITE, version: app.getVersion() },
     cursorStatus: ptrStatus,
     win32: process.platform === 'win32',
     discord: discordStatus,
@@ -1369,6 +1407,11 @@ function registerIpc() {
       mediaHelper: !!npProc
     };
   });
+  h('auth:login', () => (auth ? auth.startLogin() : { ok: false }));
+  h('auth:cancel', () => { if (auth) auth.cancelLogin(); return true; });
+  h('auth:logout', async () => { if (auth) await auth.logout(); return true; });
+  h('auth:refresh', async () => { if (auth) await auth.heartbeat(); return true; });
+  ipcMain.handle('api:call', (_e, method, route, body) => (auth ? auth.apiCall(String(method), String(route), body && typeof body === 'object' ? body : undefined) : { status: 401, json: { error: 'unauthorized' } }));
   h('cursor:restore', () => { try { return native.restoreCursors(); } catch (e) { return false; } });
   h('app:changelog', () => changelog);
   h('app:ack-news', () => {
@@ -1462,6 +1505,14 @@ function init() {
   applyAutostart();
   registerHotkeys();
   setupTimers();
+  auth = createAuth({
+    config: { workerUrl: config.workerUrl, authRequired: config.authRequired, heartbeatSeconds: config.heartbeatSeconds, offlineGraceDays: config.offlineGraceDays },
+    openExternal: (u) => shell.openExternal(u),
+    storage: { load: () => data.auth, save: (v) => { data.auth = v; store.save(); } },
+    safeStorage, device: deviceInfo, onChange: onAuthChanged
+  });
+  lastAllowed = auth.allowed();
+  auth.init().then(() => { if (!authAllowed()) openUI(); });
   setupDayNight();
   if (S().cursor.pointer.enabled) applyPointers();
   setupCursorFx();
@@ -1489,7 +1540,7 @@ function init() {
 
   const startFiles = wallmaxArgs(process.argv);
   if (startFiles.length) addFiles(startFiles).then((r) => log('Beim Start importiert:', JSON.stringify(r)));
-  if (!process.argv.includes('--hidden') || !data.library.length || startFiles.length) openUI();
+  if (!process.argv.includes('--hidden') || !data.library.length || startFiles.length || !authAllowed()) openUI();
 }
 
 if (gotLock) {
@@ -1509,6 +1560,7 @@ if (gotLock) {
     clearInterval(sysTimer);
     clearInterval(weatherTimer);
     clearInterval(curTimer);
+    if (auth) auth.stop();
     stopNowPlaying();
     if (data && S().cursor.pointer.enabled) { try { native.restoreCursors(); } catch (e) { /* ignorieren */ } }
     if (data) store.save(true);
