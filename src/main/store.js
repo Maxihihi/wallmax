@@ -6,9 +6,11 @@ const { app } = require('electron');
 const DEFAULTS = {
   meta: { lastSeenVersion: '' },
   auth: null,
+  profiles: null,
   library: [],
   current: { default: null, monitors: {} },
   settings: {
+    ui: { blur: true, motion: true },
     autostart: false,
     startHidden: true,
     gameMode: 'pause',          // pause | mute | off
@@ -55,6 +57,7 @@ const DEFAULTS = {
 let file = '';
 let data = null;
 let timer = null;
+let beforeSave = null;
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
@@ -81,6 +84,7 @@ function save(now) {
   clearTimeout(timer);
   const write = () => {
     try {
+      if (beforeSave) beforeSave(data);
       fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 1));
       fs.renameSync(file + '.tmp', file);
     } catch (e) { /* nicht kritisch */ }
@@ -88,4 +92,6 @@ function save(now) {
   if (now) write(); else timer = setTimeout(write, 300);
 }
 
-module.exports = { load, save, deepMerge };
+const setBeforeSave = (fn) => { beforeSave = fn; };
+
+module.exports = { load, save, deepMerge, setBeforeSave, DEFAULTS };

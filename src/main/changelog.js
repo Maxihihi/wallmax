@@ -2,6 +2,23 @@
 // Änderungsverlauf: Neueste Version zuerst. Pro Version eine kurze Liste auf Deutsch.
 module.exports = [
   {
+    version: '1.5.0',
+    items: [
+      'Neuer Tab „Profile“: Speichere Einstellungen und Wallpaper in mehreren Profilen und wechsle mit einem Klick, zum Beispiel zwischen „Arbeit“, „Zocken“ und „Entspannen“.',
+      'Neues Glas-Design mit Unschärfe und sanft wandernden Lichtflecken. In den Einstellungen unter „Oberfläche“ lässt es sich abschalten, falls dein PC schwach ist.',
+      'Passwortfelder und andere Eingaben passen jetzt zum dunklen Design.'
+    ]
+  },
+  {
+    version: '1.4.0',
+    items: [
+      'Anmelden und Konto erstellen jetzt auch mit Benutzername und Passwort, ganz ohne Discord und ohne E-Mail.',
+      'Eigenes Profil: Anzeigename, Kurztext und Farbe. Andere sehen es, wenn sie dich in der Online-Liste anklicken.',
+      'Passwort ändern in „Mein Account“. Admins können vergessene Passwörter mit einem Einmal-Passwort zurücksetzen.',
+      'Nach mehreren falschen Passwörtern wird der Benutzername kurz gesperrt.'
+    ]
+  },
+  {
     version: '1.3.0',
     items: [
       'Anmeldung mit Discord (nur Benutzername, ID und Profilbild, keine E-Mail) mit Lizenz- und Datenschutz-Fenster.',

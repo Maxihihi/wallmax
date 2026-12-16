@@ -22,6 +22,7 @@ const sources = require('./sources');
 const changelog = require('./changelog');
 const cursorfile = require('./cursorfile');
 const { createAuth } = require('./auth');
+const profiles = require('./profiles');
 
 // Wallpaper-Fenster hinter den Icons gelten für Chromium sonst als "verdeckt" und frieren ein.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -1030,10 +1031,11 @@ function uiState() {
     whatsNew,
     auth: auth ? {
       enabled: auth.enabled, status: auth.state.status, allowed: auth.allowed(), user: auth.state.user,
-      admin: auth.isAdmin(), hidden: auth.state.hidden, reason: auth.state.reason, error: auth.state.error
-    } : { enabled: false, status: 'disabled', allowed: true, user: null, admin: false, hidden: false, reason: '', error: '' },
+      admin: auth.isAdmin(), hidden: auth.state.hidden, reason: auth.state.reason, error: auth.state.error, methods: auth.state.methods
+    } : { enabled: false, status: 'disabled', allowed: true, user: null, admin: false, hidden: false, reason: '', error: '', methods: null },
     home: auth ? auth.state.home : null,
     appConfig: { legalContact: config.legalContact, discordInvite: config.DISCORD_INVITE, version: app.getVersion() },
+    profiles: profileList(),
     cursorStatus: ptrStatus,
     win32: process.platform === 'win32',
     discord: discordStatus,
@@ -1209,6 +1211,10 @@ function onSettingsChanged(patch) {
   if (patch.daynight || patch.location) setupDayNight();
   if (patch.location && weatherTimer) refreshWeather();
   if (patch.hotkeys) registerHotkeys();
+  if (patch.cursor) {
+    if (patch.cursor.pointer) applyPointersSoon();
+    if (patch.cursor.fx) setupCursorFx();
+  }
   if (patch.discord) {
     if ('enabled' in patch.discord) discordSync(true);
     else { rpcLastKey = ''; discordUpdate(); }
@@ -1219,6 +1225,24 @@ function onSettingsChanged(patch) {
   poll();
   rebuildTray();
   discordUpdate();
+}
+
+// Nach einem Profilwechsel alles neu einlesen, was von den Einstellungen abhängt
+function afterProfileApplied() {
+  setupData();
+  onSettingsChanged(JSON.parse(JSON.stringify(S())));
+}
+
+function profileList() {
+  const p = profiles.ensure(data);
+  const nameOf = (id) => { const it = data.library.find((i) => i.id === id); return it ? it.name : ''; };
+  return {
+    active: p.active,
+    list: Object.entries(p.list).map(([id, v]) => {
+      const cur = id === p.active ? data.current : (v.snap && v.snap.current);
+      return { id, name: v.name || '', wallpaper: nameOf(cur && cur.default) };
+    })
+  };
 }
 
 function registerIpc() {
@@ -1407,7 +1431,28 @@ function registerIpc() {
       mediaHelper: !!npProc
     };
   });
+  h('prof:create', (name, mode) => {
+    const r = profiles.create(data, name, mode === 'empty' ? 'empty' : 'copy', store.DEFAULTS);
+    if (r.ok) { store.save(); broadcast('profile'); }
+    return r;
+  });
+  h('prof:rename', (id, name) => {
+    const r = profiles.rename(data, String(id), name);
+    if (r.ok) { store.save(); broadcast('profile'); }
+    return r;
+  });
+  h('prof:delete', (id) => {
+    const r = profiles.remove(data, String(id), store.DEFAULTS, store.deepMerge);
+    if (r.ok) { if (r.changed) afterProfileApplied(); store.save(); broadcast('profile'); }
+    return r;
+  });
+  h('prof:switch', (id) => {
+    const r = profiles.switchTo(data, String(id), store.DEFAULTS, store.deepMerge);
+    if (r.ok && r.changed) { afterProfileApplied(); store.save(); broadcast('profile'); }
+    return r;
+  });
   h('auth:login', () => (auth ? auth.startLogin() : { ok: false }));
+  h('auth:password', (kind, username, password, displayName) => (auth ? auth.passwordAuth(String(kind), String(username || ''), String(password || ''), String(displayName || '')) : { ok: false }));
   h('auth:cancel', () => { if (auth) auth.cancelLogin(); return true; });
   h('auth:logout', async () => { if (auth) await auth.logout(); return true; });
   h('auth:refresh', async () => { if (auth) await auth.heartbeat(); return true; });
@@ -1473,6 +1518,8 @@ function init() {
   try { if (fs.statSync(logFile).size > 200000) fs.writeFileSync(logFile, ''); } catch (e) { /* neu */ }
 
   data = store.load();
+  profiles.ensure(data);
+  store.setBeforeSave(() => profiles.syncActive(data));
   if (data.settings.attachMode === 'progman') data.settings.attachMode = 'raised';
   // Alte Uhr-Position (9 feste Plätze) in die neue freie Position umrechnen
   const oldClock = data.settings.clock;

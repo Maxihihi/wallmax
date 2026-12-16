@@ -33,6 +33,7 @@ const ICON = {
   grid: ln('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   look: ln('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
   auto: ln('<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>'),
+  profile: ln('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.8.8 3 2.6 3.5 5.2"/>'),
   gear: ln('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'),
   image: ln('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/>'),
   video: ln('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>'),
@@ -295,6 +296,9 @@ function pageSettings() {
   if (S.update.state === 'ready') upd = `Version ${esc(S.update.version || '')} ist bereit`;
   if (S.update.state === 'error') upd = 'Prüfung fehlgeschlagen: ' + esc(S.update.message || '');
   return `<h1>Einstellungen</h1><p class="sub">Wallmax ${esc(S.version)}</p>
+  <h2>Oberfläche</h2><div class="panel">
+    ${sw('ui.blur', 'Glas-Effekt', 'Unschärfe hinter den Flächen. Auf einem schwachen PC kannst du sie abschalten.')}
+    ${sw('ui.motion', 'Bewegter Hintergrund', 'Langsam wandernde Lichtflecken hinter der Oberfläche.')}</div>
   <h2>Spiele und Sparen</h2><div class="panel">
     ${sel('gameMode', 'Bei Vollbild-Apps und Spielen', [['pause', 'Wallpaper pausieren'], ['mute', 'Nur Ton stummschalten'], ['off', 'Nichts tun']])}
     ${sw('pauseOnMaximized', 'Pausieren, wenn ein Fenster maximiert ist', 'Spart Leistung, solange du den Desktop nicht siehst.')}
@@ -933,13 +937,39 @@ const API_ERR = {
   title_required: 'Bitte gib einen Titel ein.', invite_must_be_https: 'Der Link muss mit https:// beginnen.', unreachable: 'Der Server ist nicht erreichbar.',
   cannot_remove_super_admin: 'Dieser Haupt-Admin kann nicht entfernt werden.', too_large: 'Der Text ist zu lang.', rate_limited: 'Zu viele Anfragen, bitte kurz warten.'
 };
-const apiMsg = (r) => API_ERR[r.json && r.json.error] || ('Fehler: ' + ((r.json && r.json.error) || r.status));
+Object.assign(API_ERR, {
+  cannot_reset_admin: 'Bei Admins geht das nicht.', not_found: 'Nicht gefunden.', name_required: 'Bitte gib einen Namen ein.', bad_color: 'Diese Farbe gibt es nicht.',
+  not_password_account: 'Dieses Konto hat kein Passwort.', same_password: 'Das neue Passwort muss sich vom alten unterscheiden.', invalid_credentials: 'Das aktuelle Passwort stimmt nicht.'
+});
+const apiMsg = (r) => (r.json && r.json.error === 'weak_password' ? (WEAK[r.json.reason] || 'Das Passwort ist zu schwach.') : null) || API_ERR[r.json && r.json.error] || ('Fehler: ' + ((r.json && r.json.error) || r.status));
+const PW_ERR = {
+  invalid_credentials: 'Benutzername oder Passwort stimmt nicht.',
+  bad_username: 'Der Benutzername braucht 3 bis 20 Zeichen (Buchstaben, Zahlen, Unterstrich).',
+  username_reserved: 'Dieser Benutzername ist reserviert.', username_taken: 'Dieser Benutzername ist schon vergeben.',
+  registration_disabled: 'Neue Konten sind gerade nicht möglich.', registration_closed: 'Es werden gerade keine neuen Konten angenommen.',
+  method_disabled: 'Diese Anmeldeart ist nicht verfügbar.', rate_limited: 'Zu viele Versuche. Bitte warte einen Moment.', unreachable: 'Der Server ist nicht erreichbar.',
+  same_password: 'Das neue Passwort muss sich vom alten unterscheiden.'
+};
+const WEAK = {
+  too_short: 'Das Passwort braucht mindestens 8 Zeichen.', too_long: 'Das Passwort ist zu lang (höchstens 128 Zeichen).', common: 'Dieses Passwort ist zu einfach.',
+  repetitive: 'Das Passwort darf nicht nur aus einem Zeichen bestehen.', contains_username: 'Das Passwort darf deinen Benutzernamen nicht enthalten.'
+};
+function authErrText(r) {
+  if (r.error === 'weak_password') return WEAK[r.reason] || 'Das Passwort ist zu schwach.';
+  if (r.error === 'locked') { const m = Math.max(1, Math.ceil((r.retryIn || 60) / 60)); return `Zu viele Fehlversuche. Bitte warte ${m} Minute${m === 1 ? '' : 'n'}.`; }
+  return PW_ERR[r.error] || ('Fehler: ' + (r.error || 'unbekannt'));
+}
 
-const avatarUrl = (u, size) => (u && u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=${size || 64}` : null);
+const PALETTE = ['#ffffff', '#ff3b30', '#34c759', '#0a84ff', '#ffd60a', '#bf5af2', '#ff9f0a', '#64d2ff'];
+const colorOf = (u) => (u && PALETTE.includes(u.color) ? u.color : '#ffffff');
+const darkText = (c) => ['#ffffff', '#ffd60a', '#34c759', '#64d2ff', '#ff9f0a'].includes(c);
+const avatarUrl = (u, size) => (u && u.avatar && u.provider !== 'password' && /^\d{5,25}$/.test(String(u.id)) ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=${size || 64}` : null);
 const nameOf = (u) => (u && (u.globalName || u.username)) || '?';
 function avatarHtml(u, cls) {
   const url = avatarUrl(u);
-  return url ? `<img class="av ${cls || ''}" src="${esc(url)}" alt="">` : `<span class="av ph ${cls || ''}">${esc(nameOf(u).slice(0, 1).toUpperCase())}</span>`;
+  if (url) return `<img class="av ${cls || ''}" src="${esc(url)}" alt="">`;
+  const c = colorOf(u);
+  return `<span class="av ph ${cls || ''}" style="background:${c};color:${darkText(c) ? '#000' : '#fff'};border-color:${c}">${esc(Array.from(nameOf(u))[0].toUpperCase())}</span>`;
 }
 const fmtDate = (sec) => (sec ? new Date(sec * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'nie');
 function ago(sec) {
@@ -970,9 +1000,10 @@ const LEGAL = {
     parts: [
       ['Verantwortlich', 'Kontakt für Fragen zum Datenschutz: {contact}'],
       ['Was gespeichert wird', 'Bei der Anmeldung über Discord speichert Wallmax auf seinem Server nur deine Discord-ID, deinen Benutzernamen, deinen Anzeigenamen und die Kennung deines Profilbilds. Pro angemeldetem Gerät kommen dazu: der Gerätename (Computername), das Betriebssystem, die Wallmax-Version, der Zeitpunkt der Anmeldung und der letzten Aktivität. Bei einer Sperre wird der Grund gespeichert.'],
+      ['Konten mit Benutzername und Passwort', 'Wer sich so anmeldet, hat Benutzername, Anzeigename, Profil (Kurztext und Farbe) und einen Passwort-Hash auf dem Server. Das Passwort selbst wird nie gespeichert. Es gibt keine E-Mail-Adresse und deshalb keine automatische Wiederherstellung: Bei Problemen kann ein Admin ein Einmal-Passwort vergeben.'],
       ['Was nicht gespeichert wird', 'Es wird keine E-Mail-Adresse abgefragt oder gespeichert (Wallmax fragt bei Discord nur die Berechtigung „identify“ an). Es gibt kein Passwort. Wallmax speichert selbst keine IP-Adressen. Beim technischen Betrieb des Servers verarbeitet der Hosting-Anbieter Cloudflare Verbindungsdaten.'],
       ['Wofür', 'Für die Anmeldung, die Geräteübersicht in deinem Konto, die Liste der Nutzer, die gerade online sind, Ankündigungen und das Sperren bei Regelverstößen.'],
-      ['Online-Liste', 'Andere Nutzer sehen deinen Namen und dein Profilbild in der Online-Liste, solange du die App geöffnet hast. Mit dem Schalter „In der Online-Liste nicht anzeigen“ in „Mein Account“ blendest du dich aus.'],
+      ['Online-Liste', 'Andere Nutzer sehen deinen Namen und dein Profilbild in der Online-Liste und können dort dein Profil (Name, Kurztext) öffnen, solange du die App geöffnet hast. Mit dem Schalter „In der Online-Liste nicht anzeigen“ in „Mein Account“ blendest du dich aus.'],
       ['Deine Rechte', 'In „Mein Account“ kannst du fremde Geräte abmelden und mit „Konto und Daten löschen“ alles löschen, was zu deinem Konto gespeichert ist. Gesperrte Konten bleiben als Eintrag bestehen, damit die Sperre nicht durch Löschen umgangen wird. Für Auskunft oder Berichtigung wende dich an den Kontakt oben.'],
       ['Auf deinem PC', 'Bibliothek, Einstellungen, Profile und deine Zeichnungen bleiben auf deinem Computer und werden nicht übertragen.'],
       ['Dienste', 'Discord (Anmeldung), Cloudflare (Server), optional Wallhaven (Wallpaper-Suche) und Open-Meteo (Wetter). Bei Wallhaven und Open-Meteo werden nur deine Suchbegriffe beziehungsweise der gerundete Standort übertragen.']
@@ -988,21 +1019,60 @@ function showLegal(key) {
   dlg.showModal();
 }
 
+const lg = { tab: '', mode: 'login', sig: '' };
+function loginMethods() {
+  const m = S.auth.methods;
+  return m ? { discord: !!m.discord, password: !!m.password, registration: !!m.registration } : { discord: true, password: true, registration: true };
+}
+
 function renderLogin() {
   const el = $('#login');
   const a = S.auth;
   const show = a.enabled && !a.allowed;
   el.hidden = !show;
-  if (!show) { el.innerHTML = ''; return; }
-  const checking = a.status === 'checking';
-  el.innerHTML = `<div class="loginbox"><img class="loginlogo" src="../../assets/logo.png" alt="">
-    <h1>Willkommen bei Wallmax</h1>
-    <p class="sub">Melde dich mit Discord an, um Wallmax zu nutzen. Wallmax erhält dabei nur deinen Benutzernamen, deine Discord-ID und dein Profilbild, keine E-Mail-Adresse.</p>
-    ${a.status === 'banned' ? `<div class="note warn"><p><b>Dein Konto ist gesperrt.</b><br>${esc(a.reason || 'Es wurde kein Grund angegeben.')}</p></div>` : ''}
-    ${a.error && ERR_TEXT[a.error] ? `<div class="note warn"><p>${esc(ERR_TEXT[a.error])}</p></div>` : ''}
-    ${a.status === 'waiting' ? '<p class="sub">Warte auf Discord ... Melde dich im Browser an und komm danach hierher zurück.</p><button class="btn" data-act="loginCancel">Abbrechen</button>'
-      : checking ? '<p class="sub">Anmeldung wird geprüft ...</p>' : '<button class="btn primary big" data-act="login">Mit Discord anmelden</button>'}
-    <div class="legalrow"><button class="btn small" data-act="legal" data-k="license">Lizenz</button><button class="btn small" data-act="legal" data-k="privacy">Datenschutz</button></div></div>`;
+  if (!show) { el.innerHTML = ''; lg.sig = ''; return; }
+  const m = loginMethods();
+  if (!lg.tab || (lg.tab === 'discord' && !m.discord) || (lg.tab === 'password' && !m.password)) lg.tab = m.discord ? 'discord' : 'password';
+  if (lg.mode === 'register' && !m.registration) lg.mode = 'login';
+  const sig = [a.status, a.error, a.reason, lg.tab, lg.mode, m.discord, m.password, m.registration].join('|');
+  if (sig === lg.sig && el.innerHTML) return;          // nichts hat sich geändert: eingetippte Werte nicht wegwerfen
+  lg.sig = sig;
+  const head = '<img class="loginlogo" src="../../assets/logo.png" alt="">';
+  const legal = '<div class="legalrow"><button class="btn small" data-act="legal" data-k="license">Lizenz</button><button class="btn small" data-act="legal" data-k="privacy">Datenschutz</button></div>';
+  let body;
+  if (a.status === 'mustchange') {
+    body = `<h1>Neues Passwort wählen</h1><p class="sub">Ein Admin hat dein Passwort zurückgesetzt. Gib das Einmal-Passwort ein und wähle ein eigenes.</p>
+      <label class="fld"><span>Einmal-Passwort</span><input id="mc-cur" type="password" autocomplete="current-password"></label>
+      <label class="fld"><span>Neues Passwort</span><input id="mc-new" type="password" autocomplete="new-password"></label>
+      <label class="fld"><span>Neues Passwort wiederholen</span><input id="mc-new2" type="password" autocomplete="new-password"></label>
+      <div class="note warn" id="mc-err" hidden></div>
+      <button class="btn primary big" data-act="mcSubmit">Passwort speichern</button><br><button class="btn small" data-act="accLogout">Abmelden</button>`;
+  } else {
+    const tabs = m.discord && m.password ? `<div class="seg"><button class="btn small${lg.tab === 'discord' ? ' on' : ''}" data-act="loginTab" data-tab="discord">Discord</button><button class="btn small${lg.tab === 'password' ? ' on' : ''}" data-act="loginTab" data-tab="password">Benutzername und Passwort</button></div>` : '';
+    let panel;
+    if (lg.tab === 'discord') {
+      panel = a.status === 'waiting' ? '<p class="sub">Warte auf Discord ... Melde dich im Browser an und komm danach hierher zurück.</p><button class="btn" data-act="loginCancel">Abbrechen</button>'
+        : a.status === 'checking' ? '<p class="sub">Anmeldung wird geprüft ...</p>'
+          : '<p class="sub">Wallmax erhält von Discord nur deinen Benutzernamen, deine Discord-ID und dein Profilbild, keine E-Mail-Adresse.</p><button class="btn primary big" data-act="login">Mit Discord anmelden</button>';
+    } else if (a.status === 'checking') {
+      panel = '<p class="sub">Anmeldung wird geprüft ...</p>';
+    } else {
+      const reg = lg.mode === 'register';
+      panel = `${m.registration ? `<div class="seg"><button class="btn small${!reg ? ' on' : ''}" data-act="loginMode" data-mode="login">Anmelden</button><button class="btn small${reg ? ' on' : ''}" data-act="loginMode" data-mode="register">Konto erstellen</button></div>` : ''}
+        <label class="fld"><span>Benutzername</span><input id="pw-user" type="text" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+        ${reg ? '<label class="fld"><span>Anzeigename (optional)</span><input id="pw-name" type="text" maxlength="32" autocomplete="nickname"></label>' : ''}
+        <label class="fld"><span>Passwort</span><span class="pwrow"><input id="pw-pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"><button class="btn small" type="button" data-act="pwToggle">Anzeigen</button></span></label>
+        ${reg ? '<label class="fld"><span>Passwort wiederholen</span><input id="pw-pass2" type="password" autocomplete="new-password"></label>' : ''}
+        <div class="note warn" id="pw-err" hidden></div>
+        <button class="btn primary big" data-act="pwSubmit">${reg ? 'Konto erstellen' : 'Anmelden'}</button>
+        <p class="fine">${reg ? 'Mindestens 8 Zzeichen. Es wird keine E-Mail-Adresse gebraucht.'.replace('Zzeichen', 'Zeichen') : 'Kein E-Mail-Postfach nötig. Passwort vergessen? Ein Admin kann es zurücksetzen.'}</p>`;
+    }
+    body = `<h1>Willkommen bei Wallmax</h1><p class="sub">Melde dich an, um Wallmax zu nutzen.</p>
+      ${a.status === 'banned' ? `<div class="note warn"><p><b>Dein Konto ist gesperrt.</b><br>${esc(a.reason || 'Es wurde kein Grund angegeben.')}</p></div>` : ''}
+      ${a.error && ERR_TEXT[a.error] ? `<div class="note warn"><p>${esc(ERR_TEXT[a.error])}</p></div>` : ''}
+      ${a.status === 'banned' ? '' : tabs + panel}`;
+  }
+  el.innerHTML = `<div class="loginbox">${head}${body}${legal}</div>`;
 }
 
 function renderAcctButton() {
@@ -1031,11 +1101,12 @@ function pageHome() {
     <h2>Ankündigungen</h2>${annHtml}
   </div>
   <aside class="onlinebox" aria-label="Online"><header><span>Online</span><span class="cnt">${count}</span></header>
-    ${shown.length ? shown.map((u) => `<div class="onl">${avatarHtml(u, 'sm')}<span class="n">${esc(nameOf(u))}</span></div>`).join('') : '<div class="more">Gerade niemand zu sehen.</div>'}
+    ${shown.length ? shown.map((u) => `<button class="onl" data-act="profile" data-id="${esc(u.id)}">${avatarHtml(u, 'sm')}<span class="n">${esc(nameOf(u))}</span></button>`).join('') : '<div class="more">Gerade niemand zu sehen.</div>'}
     ${count > shown.length ? `<div class="more">+ ${count - shown.length} weitere</div>` : ''}</aside></div>`;
 }
 
 const acc = { me: null, error: '', stale: false };
+const prof = { color: null };
 async function loadAccount() {
   acc.stale = false;
   if (!S.auth.enabled || !S.auth.user) return;
@@ -1051,9 +1122,19 @@ function pageAccount() {
   const devs = sessions.length
     ? sessions.map((s) => `<div class="dev"><div><b>${esc(s.device || 'Unbekanntes Gerät')}</b>${s.current ? '<span class="tag">Dieses Gerät</span>' : ''}<small>${esc(s.os || '')}${s.appVersion ? ' · Wallmax ' + esc(s.appVersion) : ''} · zuletzt aktiv ${esc(ago(s.lastSeen))}</small></div>${s.current ? '' : `<button class="btn small" data-act="accRevoke" data-id="${esc(s.id)}">Abmelden</button>`}</div>`).join('')
     : `<div class="dev"><small>${esc(acc.error || 'Geräte werden geladen ...')}</small></div>`;
-  return `<h1>Mein Account</h1><p class="sub">Dein Discord-Konto in Wallmax.</p>
-  <div class="panel"><div class="accrow">${avatarHtml(a.user, 'big')}<div class="who"><b>${esc(nameOf(a.user))}</b><span>@${esc(a.user.username)}</span><br><span>Discord-ID ${esc(a.user.id)}</span></div>
+  return `<h1>Mein Account</h1><p class="sub">Dein Konto in Wallmax.</p>
+  <div class="panel"><div class="accrow">${avatarHtml(a.user, 'big')}<div class="who"><b>${esc(nameOf(a.user))}</b><span>@${esc(a.user.username)}</span><br><span>${a.user.provider === 'password' ? 'Konto-ID' : 'Discord-ID'} ${esc(a.user.id)}</span></div>
     <button class="btn small" data-act="accCopy" style="margin-left:auto">ID kopieren</button></div></div>
+  <h2>Profil</h2><div class="panel pad">
+    <label class="fld"><span>Anzeigename</span><input id="prof-name" type="text" maxlength="32" value="${esc(nameOf(a.user))}"></label>
+    <label class="fld"><span>Kurztext (für andere sichtbar, wenn sie dein Profil öffnen)</span><textarea id="prof-bio" maxlength="160" rows="3">${esc(a.user.bio || '')}</textarea></label>
+    ${a.user.provider === 'password' ? `<div class="fld"><span>Farbe</span><div class="swatches">${PALETTE.map((c) => `<button class="sw${(prof.color || colorOf(a.user)) === c ? ' on' : ''}" data-act="accColor" data-c="${c}" style="background:${c}" aria-label="Farbe ${c}"></button>`).join('')}</div></div>` : ''}
+    <div><button class="btn primary" data-act="accSaveProfile">Profil speichern</button></div></div>
+  ${a.user.provider === 'password' ? `<h2>Passwort</h2><div class="panel pad">
+    <label class="fld"><span>Aktuelles Passwort</span><input id="pwc-cur" type="password" autocomplete="current-password"></label>
+    <label class="fld"><span>Neues Passwort</span><input id="pwc-new" type="password" autocomplete="new-password"></label>
+    <label class="fld"><span>Neues Passwort wiederholen</span><input id="pwc-new2" type="password" autocomplete="new-password"></label>
+    <div><button class="btn primary" data-act="accChangePw">Passwort ändern</button></div><p class="fine">Dabei werden alle anderen Geräte abgemeldet.</p></div>` : ''}
   <h2>Privatsphäre</h2><div class="panel"><div class="row"><div class="lbl">In der Online-Liste nicht anzeigen<div class="hint">Dann sehen andere nicht, dass du Wallmax gerade geöffnet hast.</div></div>
     <label class="switch"><input type="checkbox" data-acc="hidden" ${a.hidden ? 'checked' : ''}><span></span></label></div></div>
   <h2>Angemeldete Geräte</h2><div class="panel">${devs}</div>
@@ -1082,8 +1163,8 @@ function pageAdmin() {
   const anns = (S.home && S.home.announcements) || [];
   const st = adm.settings;
   const users = adm.users.map((u) => `<div class="urow">${avatarHtml(u, 'sm')}<div style="min-width:0"><b>${esc(nameOf(u))}</b> <span class="dot${u.online ? ' on' : ''}" title="${u.online ? 'Online' : 'Offline'}"></span>
-      <small>${esc(u.id)} · ${u.devices} Gerät${u.devices === 1 ? '' : 'e'} · zuletzt ${esc(ago(u.lastSeen))}${u.hidden ? ' · versteckt' : ''}</small>${u.banned ? `<small class="banned">Gesperrt: ${esc(u.banReason || 'ohne Grund')}</small>` : ''}</div>
-      ${u.banned ? `<button class="btn small" data-act="admUnban" data-id="${esc(u.id)}">Entsperren</button>` : `<button class="btn small danger" data-act="admBan" data-id="${esc(u.id)}" data-name="${esc(nameOf(u))}">Sperren</button>`}<span></span></div>`).join('');
+      <small>${u.provider === 'password' ? 'Passwort · @' + esc(u.username) : 'Discord'} · ${esc(u.id)} · ${u.devices} Gerät${u.devices === 1 ? '' : 'e'} · zuletzt ${esc(ago(u.lastSeen))}${u.hidden ? ' · versteckt' : ''}</small>${u.banned ? `<small class="banned">Gesperrt: ${esc(u.banReason || 'ohne Grund')}</small>` : ''}</div>
+      ${u.banned ? `<button class="btn small" data-act="admUnban" data-id="${esc(u.id)}">Entsperren</button>` : `<button class="btn small danger" data-act="admBan" data-id="${esc(u.id)}" data-name="${esc(nameOf(u))}">Sperren</button>`}${u.provider === 'password' ? `<button class="btn small" data-act="admReset" data-id="${esc(u.id)}" data-name="${esc(nameOf(u))}">Passwort</button>` : '<span></span>'}</div>`).join('');
   return `<h1>Verwaltung</h1><p class="sub">Ankündigungen, Nutzer und Einstellungen von Wallmax.${adm.error ? ' <span style="color:#ff8a3d">' + esc(adm.error) + '</span>' : ''}</p>
   <h2>Ankündigung veröffentlichen</h2><div class="panel"><div class="annform">
     <input type="text" id="admtitle" maxlength="120" placeholder="Titel">
@@ -1101,8 +1182,51 @@ function pageAdmin() {
     <div class="row"><input type="text" id="admnewadmin" placeholder="Discord-ID eines neuen Admins" style="width:280px"><button class="btn" data-act="admAddAdmin">Hinzufügen</button></div></div>` : ''}`;
 }
 
-const PAGES = { home: pageHome, account: pageAccount, admin: pageAdmin, library: pageLibrary, discover: pageDiscover, look: pageLook, widgets: pageWidgets, cursor: pageCursor, auto: pageAuto, settings: pageSettings };
-const NAV = [['home', 'Startseite', 'home'], ['library', 'Bibliothek', 'grid'], ['discover', 'Entdecken', 'search'], ['look', 'Anzeige', 'look'], ['widgets', 'Widgets', 'widget'], ['cursor', 'Cursor', 'cursor'], ['auto', 'Automatik', 'auto'], ['settings', 'Einstellungen', 'gear']];
+// --------------------------------------------- Profile (lokal)
+const PROF_ERR = {
+  name_taken: 'Dieser Name ist schon vergeben.', name_required: 'Bitte gib einen Namen ein.', too_many: 'Du kannst höchstens 20 Profile anlegen.',
+  cannot_delete_default: 'Das Standard-Profil lässt sich nicht löschen.', not_found: 'Dieses Profil gibt es nicht mehr.'
+};
+
+function pageProfiles() {
+  const p = S.profiles || { active: 'default', list: [] };
+  const cards = p.list.map((x) => {
+    const act = x.id === p.active;
+    return `<div class="profcard${act ? ' on' : ''}"><div class="pfhead"><b>${esc(x.name || 'Standard')}</b>${act ? '<span class="tag">Aktiv</span>' : ''}</div>
+      <small>${x.wallpaper ? 'Wallpaper: ' + esc(x.wallpaper) : 'Kein Wallpaper gewählt'}</small>
+      <div class="pfbtns">${act ? '' : `<button class="btn small primary" data-act="profSwitch" data-id="${esc(x.id)}">Aktivieren</button>`}
+        <button class="btn small" data-act="profRename" data-id="${esc(x.id)}" data-name="${esc(x.name || 'Standard')}">Umbenennen</button>
+        ${x.id === 'default' ? '' : `<button class="btn small danger" data-act="profDelete" data-id="${esc(x.id)}" data-name="${esc(x.name)}">Löschen</button>`}</div></div>`;
+  }).join('');
+  return `<h1>Profile</h1><p class="sub">Ein Profil merkt sich alle Einstellungen und das aktive Wallpaper. Wechsle zum Beispiel zwischen „Arbeit“, „Zocken“ und „Entspannen“.</p>
+  <div class="pfactions"><button class="btn primary" data-act="profCreate">Profil erstellen</button></div>
+  <div class="profgrid">${cards}</div>
+  <div class="note"><p>Im Profil gespeichert: Wallpaper, Filter, Effekte, Uhr, Widgets, Wetter-Ort, Slideshow, Zeitplan, Tag/Nacht, Tastenkürzel, Discord-Anzeige, Cursor und alle weiteren Einstellungen. Nicht im Profil: Autostart, eigene Schriften und deine Bibliothek. Alles bleibt auf deinem PC.</p></div>`;
+}
+
+function profileDialog() {
+  return new Promise((resolve) => {
+    const dlg = $('#legal');
+    dlg.innerHTML = `<p><b>Profil erstellen</b></p>
+      <label class="fld"><span>Name</span><input id="pf-name" type="text" maxlength="40" placeholder="zum Beispiel Zocken"></label>
+      <div class="fld"><span>Startwerte</span>
+        <label class="radio"><input type="radio" name="pfmode" value="copy" checked> Kopie des aktuellen Profils</label>
+        <label class="radio"><input type="radio" name="pfmode" value="empty"> Leer, mit den Standardwerten</label></div>
+      <div class="dlg-btns"><button class="btn" id="pf-cancel">Abbrechen</button><button class="btn primary" id="pf-ok">Erstellen</button></div>`;
+    const done = (v) => { dlg.close(); resolve(v); };
+    $('#pf-cancel').onclick = () => done(null);
+    $('#pf-ok').onclick = () => {
+      const mode = $('input[name="pfmode"]:checked');
+      done({ name: $('#pf-name').value.trim(), mode: mode && mode.value === 'empty' ? 'empty' : 'copy' });
+    };
+    dlg.oncancel = () => resolve(null);
+    dlg.showModal();
+    $('#pf-name').focus();
+  });
+}
+
+const PAGES = { profiles: pageProfiles, home: pageHome, account: pageAccount, admin: pageAdmin, library: pageLibrary, discover: pageDiscover, look: pageLook, widgets: pageWidgets, cursor: pageCursor, auto: pageAuto, settings: pageSettings };
+const NAV = [['home', 'Startseite', 'home'], ['library', 'Bibliothek', 'grid'], ['discover', 'Entdecken', 'search'], ['look', 'Anzeige', 'look'], ['widgets', 'Widgets', 'widget'], ['cursor', 'Cursor', 'cursor'], ['auto', 'Automatik', 'auto'], ['profiles', 'Profile', 'profile'], ['settings', 'Einstellungen', 'gear']];
 
 // ------------------------------------------------------------- Rendern
 function renderPage() {
@@ -1456,6 +1580,103 @@ const ACTIONS = {
     const r = await window.wm.api('DELETE', '/api/admin/admins/' + el.dataset.id);
     if (r.status === 200) { adm.settings = r.json; toast('Admin entfernt'); renderPage(); } else toast(apiMsg(r));
   },
+  loginTab: (el) => { lg.tab = el.dataset.tab; lg.sig = ''; renderLogin(); },
+  loginMode: (el) => { lg.mode = el.dataset.mode; lg.sig = ''; renderLogin(); },
+  pwToggle: (el) => {
+    const ids = ['#pw-pass', '#pw-pass2'];
+    const show = el.textContent !== 'Verbergen';
+    ids.forEach((id) => { const i = $(id); if (i) i.type = show ? 'text' : 'password'; });
+    el.textContent = show ? 'Verbergen' : 'Anzeigen';
+  },
+  pwSubmit: async () => {
+    const err = (t) => { const e = $('#pw-err'); e.hidden = false; e.textContent = t; };
+    const mode = lg.mode;
+    const user = $('#pw-user').value.trim();
+    const pass = $('#pw-pass').value;
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(user)) return err(PW_ERR.bad_username);
+    if (mode === 'register') {
+      if (pass.length < 8) return err(WEAK.too_short);
+      if (pass !== $('#pw-pass2').value) return err('Die beiden Passwörter sind verschieden.');
+    } else if (!pass) return err('Bitte gib dein Passwort ein.');
+    const r = await window.wm.authPassword(mode, user, pass, mode === 'register' ? $('#pw-name').value.trim() : '');
+    if (!r || !r.ok) { if (r && r.error === 'banned') return; err(authErrText(r || { error: 'error' })); }
+  },
+  mcSubmit: async () => {
+    const err = (t) => { const e = $('#mc-err'); e.hidden = false; e.textContent = t; };
+    const cur = $('#mc-cur').value;
+    const next = $('#mc-new').value;
+    if (!cur) return err('Bitte gib das Einmal-Passwort ein.');
+    if (next.length < 8) return err(WEAK.too_short);
+    if (next !== $('#mc-new2').value) return err('Die beiden Passwörter sind verschieden.');
+    const r = await window.wm.api('POST', '/api/me/password', { current: cur, next });
+    if (r.status !== 200) return err(r.json && r.json.error === 'invalid_credentials' ? 'Das Einmal-Passwort stimmt nicht.' : apiMsg(r));
+    await window.wm.authRefresh();
+  },
+  accColor: (el) => {
+    prof.color = el.dataset.c;
+    document.querySelectorAll('.sw').forEach((b) => b.classList.toggle('on', b.dataset.c === prof.color));
+  },
+  accSaveProfile: async () => {
+    const body = { displayName: $('#prof-name').value.trim(), bio: $('#prof-bio').value.trim() };
+    if (S.auth.user.provider === 'password' && prof.color) body.color = prof.color;
+    if (!body.displayName) return toast('Bitte gib einen Namen ein.');
+    const r = await window.wm.api('POST', '/api/me/profile', body);
+    if (r.status === 200) { toast('Profil gespeichert'); await window.wm.authRefresh(); } else toast(apiMsg(r));
+  },
+  accChangePw: async () => {
+    const cur = $('#pwc-cur').value;
+    const next = $('#pwc-new').value;
+    if (!cur) return toast('Bitte gib dein aktuelles Passwort ein.');
+    if (next.length < 8) return toast(WEAK.too_short);
+    if (next !== $('#pwc-new2').value) return toast('Die beiden Passwörter sind verschieden.');
+    const r = await window.wm.api('POST', '/api/me/password', { current: cur, next });
+    if (r.status === 200) { toast('Passwort geändert'); ['#pwc-cur', '#pwc-new', '#pwc-new2'].forEach((id) => { $(id).value = ''; }); loadAccount(); } else toast(apiMsg(r));
+  },
+  profile: async (el) => {
+    const r = await window.wm.api('GET', '/api/users/' + encodeURIComponent(el.dataset.id));
+    if (r.status !== 200) return toast('Dieses Profil ist nicht verfügbar.');
+    const u = r.json.user;
+    const dlg = $('#legal');
+    dlg.innerHTML = `<div class="pcard">${avatarHtml(u, 'big')}<h3>${esc(nameOf(u))}</h3>${u.provider === 'password' ? `<p class="sub">@${esc(u.username)}</p>` : ''}
+      <p class="pbio">${u.bio ? esc(u.bio) : '<span style="color:var(--faint)">Noch kein Kurztext.</span>'}</p>
+      <p class="fine">${r.json.online ? 'Gerade online' : 'Offline'} · Dabei seit ${esc(fmtDate(r.json.memberSince))}</p></div>
+      <div class="dlg-btns"><button class="btn primary" id="legal-close">Schließen</button></div>`;
+    $('#legal-close').onclick = () => dlg.close();
+    dlg.showModal();
+  },
+  admReset: async (el) => {
+    if (!(await askDialog(`Passwort von ${el.dataset.name} zurücksetzen? Alle seine Geräte werden abgemeldet und er muss ein neues Passwort wählen.`, '', false))) return;
+    const r = await window.wm.api('POST', '/api/admin/reset-password', { id: el.dataset.id });
+    if (r.status !== 200) return toast(apiMsg(r));
+    const dlg = $('#legal');
+    dlg.innerHTML = `<p><b>Einmal-Passwort für ${esc(el.dataset.name)}</b></p><p class="tmp">${esc(r.json.tempPassword)}</p>
+      <p class="fine">Gib es nur diesem Nutzer weiter. Es wird nicht noch einmal angezeigt. Nach der Anmeldung muss er ein neues Passwort wählen.</p>
+      <div class="dlg-btns"><button class="btn" id="tmp-copy">Kopieren</button><button class="btn primary" id="legal-close">Schließen</button></div>`;
+    $('#tmp-copy').onclick = async () => { await window.wm.copy(r.json.tempPassword); toast('Kopiert'); };
+    $('#legal-close').onclick = () => dlg.close();
+    dlg.showModal();
+  },
+  profCreate: async () => {
+    const v = await profileDialog();
+    if (!v) return;
+    const r = await window.wm.profCreate(v.name, v.mode);
+    toast(r.ok ? 'Profil erstellt' : (PROF_ERR[r.error] || 'Das hat nicht geklappt.'));
+  },
+  profSwitch: async (el) => {
+    const r = await window.wm.profSwitch(el.dataset.id);
+    toast(r.ok ? 'Profil aktiviert' : (PROF_ERR[r.error] || 'Das hat nicht geklappt.'));
+  },
+  profRename: async (el) => {
+    const name = await askDialog('Neuer Name für das Profil:', el.dataset.name, true);
+    if (name === null) return;
+    const r = await window.wm.profRename(el.dataset.id, name);
+    toast(r.ok ? 'Umbenannt' : (PROF_ERR[r.error] || 'Das hat nicht geklappt.'));
+  },
+  profDelete: async (el) => {
+    if (!(await askDialog(`Profil „${el.dataset.name}“ wirklich löschen? Seine Einstellungen gehen verloren.`, '', false))) return;
+    const r = await window.wm.profDelete(el.dataset.id);
+    toast(r.ok ? 'Profil gelöscht' : (PROF_ERR[r.error] || 'Das hat nicht geklappt.'));
+  },
   discSearch: () => discSearch(1),
   discPage: (el) => discSearch((disc.meta ? disc.meta.page : 1) + Number(el.dataset.d)),
   discCat: (el) => {
@@ -1534,11 +1755,20 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'disc-q') { e.preventDefault(); discSearch(1); return; }
   if (e.key === 'Enter' && e.target.id === 'admq') { e.preventDefault(); ACTIONS.admSearch(); return; }
+  if (e.key === 'Enter' && /^pw-/.test(e.target.id || '')) { e.preventDefault(); ACTIONS.pwSubmit(); return; }
+  if (e.key === 'Enter' && /^mc-/.test(e.target.id || '')) { e.preventDefault(); ACTIONS.mcSubmit(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('card')) {
     e.preventDefault();
     ACTIONS.apply(e.target);
   }
 });
+
+// Glas-Effekt und bewegter Hintergrund lassen sich abschalten (hilft auf schwachen PCs)
+function applyUiFlags() {
+  const ui = (S && S.settings && S.settings.ui) || {};
+  document.body.classList.toggle('noblur', ui.blur === false);
+  document.body.classList.toggle('nomotion', ui.motion === false);
+}
 
 function onField(e) {
   const t = e.target;
@@ -1628,6 +1858,7 @@ function onField(e) {
   if (t.dataset.set === 'panorama' && v) { S.settings.perMonitor = false; queue({ perMonitor: false }); }
   if (t.dataset.set === 'perMonitor' && v) { S.settings.panorama = false; queue({ panorama: false }); }
   setPath(S.settings, t.dataset.set, v);
+  if (t.dataset.set.startsWith('ui.')) applyUiFlags();
   queue(nested(t.dataset.set, v));
   const out = document.getElementById('out-' + t.dataset.set.replace(/\./g, '-'));
   if (out) out.textContent = v + (t.dataset.unit || '');
@@ -1651,6 +1882,7 @@ function onEvent(ev) {
   S = ev.state;
   if (keep) S.settings = keep;
   applyFonts();
+  applyUiFlags();
   if (ev.reason === 'thumb') { patchThumb(ev.id); return; }
   if (ev.reason === 'auth') {
     const key = [S.auth.status, S.auth.allowed, S.auth.admin, S.auth.user && S.auth.user.id].join('|');
@@ -1659,7 +1891,7 @@ function onEvent(ev) {
     renderChrome();
     return;
   }
-  if (['library', 'current', 'fonts'].includes(ev.reason) || (ev.reason === 'update' && page === 'settings') || (ev.reason === 'status' && page === 'settings' && !document.activeElement.matches('input,select'))) renderPage();
+  if (['library', 'current', 'fonts', 'profile'].includes(ev.reason) || (ev.reason === 'update' && page === 'settings') || (ev.reason === 'status' && page === 'settings' && !document.activeElement.matches('input,select'))) renderPage();
   renderChrome();
 }
 
@@ -1667,6 +1899,7 @@ function onEvent(ev) {
   S = await window.wm.state();
   window.wm.on(onEvent);
   applyFonts();
+  applyUiFlags();
   renderChrome();
   renderPage();
   if (S.whatsNew && S.whatsNew.length) showNews(S.whatsNew, true);

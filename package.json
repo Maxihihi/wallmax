@@ -1,7 +1,7 @@
 {
   "name": "wallmax",
   "productName": "Wallmax",
-  "version": "1.2.0",
+  "version": "1.5.0",
   "description": "Wallmax - Live-Wallpaper für Windows",
   "main": "src/main/main.js",
   "author": "Maxi",
@@ -40,8 +40,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "deleteAppDataOnUninstall": false,
-      "include": "build/installer.nsh"
+      "deleteAppDataOnUninstall": false
     },
     "publish": [
       { "provider": "github", "owner": "maxihihi", "repo": "wallmax", "releaseType": "release" }

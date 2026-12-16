@@ -18,7 +18,7 @@ function createAuth(opts) {
 
   const state = {
     status: enabled ? 'checking' : 'disabled',
-    user: null, admin: false, hidden: false, reason: '', error: '', lastOk: 0, home: null
+    user: null, admin: false, hidden: false, reason: '', error: '', lastOk: 0, home: null, methods: null
   };
   let token = '';
   let hbTimer = null;
@@ -48,6 +48,7 @@ function createAuth(opts) {
     state.user = s.user || null;
     state.admin = !!s.admin;
     state.lastOk = Number(s.lastOk) || 0;
+    if (state.user && state.user.mustChange) state.lastOk = 0;   // muss erst ein neues Passwort setzen
     return !!token;
   }
 
@@ -84,7 +85,7 @@ function createAuth(opts) {
       state.user = j.user;
       state.admin = !!j.admin;
       persist();
-      set({ status: 'ok', hidden: !!j.hidden, reason: '', error: '', home: { announcements: j.announcements, online: j.online, onlineCount: j.onlineCount, settings: j.settings, serverTime: j.serverTime } });
+      set({ status: j.user && j.user.mustChange ? 'mustchange' : 'ok', hidden: !!j.hidden, reason: '', error: '', home: { announcements: j.announcements, online: j.online, onlineCount: j.onlineCount, settings: j.settings, serverTime: j.serverTime } });
     } else if (r.status === 403 && r.json.error === 'banned') {
       clearSession({ status: 'banned', reason: r.json.reason || '' });
     } else if (r.status === 401) {
@@ -152,8 +153,45 @@ function createAuth(opts) {
     clearSession({ status: 'loggedOut', error: '', reason: '' });
   }
 
+  // Welche Anmeldearten der Server erlaubt (öffentlich abrufbar, ohne Anmeldung)
+  async function loadMethods() {
+    if (!enabled) return;
+    try {
+      const r = await request('GET', '/auth/methods', undefined, false);
+      if (r.status === 200 && r.json && typeof r.json === 'object') {
+        set({ methods: { discord: !!r.json.discord, password: !!r.json.password, registration: !!r.json.registration, rules: r.json.rules || null, colors: Array.isArray(r.json.colors) ? r.json.colors : [] } });
+      }
+    } catch (e) { /* offline: die Oberfläche zeigt dann beide Möglichkeiten */ }
+  }
+
+  // Anmelden oder Registrieren mit Benutzername und Passwort. Das Passwort wird nur dafür benutzt und nie gespeichert.
+  // Bei einem Fehler ändert sich der Zustand nicht (die eingetippten Werte bleiben im Fenster stehen).
+  async function passwordAuth(kind, username, password, displayName) {
+    if (!enabled) return { ok: false, error: 'disabled' };
+    cancelLogin(true);
+    const route = kind === 'register' ? '/auth/register' : '/auth/login';
+    const body = { username: String(username).slice(0, 40), password: String(password).slice(0, 200), device: device() };
+    if (kind === 'register' && displayName) body.displayName = String(displayName).slice(0, 40);
+    let r;
+    try { r = await request('POST', route, body, false); } catch (e) { return { ok: false, error: 'unreachable' }; }
+    if (r.status === 200 && r.json && r.json.token) {
+      token = r.json.token;
+      state.user = Object.assign({}, r.json.user, { mustChange: !!r.json.mustChange });
+      state.admin = !!r.json.admin;
+      state.lastOk = r.json.mustChange ? 0 : Date.now();
+      persist();
+      set({ status: r.json.mustChange ? 'mustchange' : 'ok', error: '', reason: '' });
+      startTimer();
+      heartbeat();
+      return { ok: true, mustChange: !!r.json.mustChange };
+    }
+    if (r.status === 403 && r.json.error === 'banned') { set({ status: 'banned', reason: r.json.reason || '' }); return { ok: false, error: 'banned', reason: r.json.reason || '' }; }
+    return { ok: false, error: (r.json && r.json.error) || 'error', reason: r.json && r.json.reason, retryIn: r.json && r.json.retryIn };
+  }
+
   async function init() {
     if (!enabled) { emit(); return; }
+    loadMethods();
     if (restore()) { set({ status: 'checking' }); startTimer(); await heartbeat(); }
     else set({ status: 'loggedOut' });
   }
@@ -174,7 +212,7 @@ function createAuth(opts) {
   function stop() { clearInterval(hbTimer); clearTimeout(loginTimer); loginId++; }
 
   return {
-    state, enabled, init, startLogin, cancelLogin, logout, heartbeat, apiCall, stop,
+    state, enabled, init, loadMethods, passwordAuth, startLogin, cancelLogin, logout, heartbeat, apiCall, stop,
     // "checking" mit frischer Sitzung gilt schon als erlaubt (kein Flackern beim Start)
     allowed: () => ALLOWED.has(state.status) || (state.status === 'checking' && !!state.lastOk && Date.now() - state.lastOk <= graceMs()),
     isAdmin: () => state.admin && state.status === 'ok'
