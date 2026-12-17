@@ -106,6 +106,10 @@ let ptrStatus = { ok: true, message: '' };
 
 const S = () => data.settings;
 const authAllowed = () => !auth || auth.allowed();
+// Übersetzt Texte des Hauptprozesses (Tray, Dialoge, Discord-Status), wenn Englisch eingestellt ist
+const I18N_EN = require('../shared/i18n-en.js');
+const tm = (s) => (S().lang === 'en' ? I18N_EN.tr(s) : s);
+const timeLocale = () => (S().lang === 'en' ? 'en-US' : 'de-DE');
 
 function deviceInfo() {
   const rel = parseInt(String(os.release()).split('.')[2], 10) || 0;
@@ -193,7 +197,7 @@ function payloadFor(displayId) {
   const it = itemFor(displayId);
   return {
     item: it ? { type: it.type, name: it.name, url: pathToFileURL(it.path).href, exists: fs.existsSync(it.path) } : null,
-    fit: s.fit, loop: s.loop, volume: s.volume, muted: isMuted(), paused: isPaused(), saver: s.saver,
+    lang: s.lang === 'en' ? 'en' : 'de', fit: s.fit, loop: s.loop, volume: s.volume, muted: isMuted(), paused: isPaused(), saver: s.saver,
     filters: s.filters, clock: clockFor(displayId), fonts: fontList(),
     fx: s.fx, mouse: s.mouse, widgets: widgetsFor(displayId), widgetStyle: s.widgetStyle, span: spanFor(displayId), data: liveData
   };
@@ -811,13 +815,14 @@ function buildActivity() {
   const paused = isPaused();
   const reasonList = [...reasons];
   if (gameActive && S().gameMode === 'pause') reasonList.push('game');
-  const kind = it ? (it.source ? 'Wallhaven' : TYPE_LABEL[it.type] || 'Wallpaper') : '';
-  const details = !it ? 'Wallmax' : d.showName ? 'Wallpaper: ' + it.name : kind + '-Wallpaper';
-  const state = !it ? 'Bereit' : paused ? (REASON_TEXT[reasonList[0]] || 'Pausiert') : kind + ' · Läuft';
+  const en = S().lang === 'en';
+  const kind = it ? (it.source ? 'Wallhaven' : tm(TYPE_LABEL[it.type] || 'Wallpaper')) : '';
+  const details = !it ? 'Wallmax' : d.showName ? 'Wallpaper: ' + it.name : (en ? kind + ' wallpaper' : kind + '-Wallpaper');
+  const state = !it ? tm('Bereit') : paused ? tm(REASON_TEXT[reasonList[0]] || 'Pausiert') : kind + ' · ' + tm('Läuft');
   const act = {
     details: details.slice(0, 120),
     state: state.slice(0, 120),
-    assets: { large_text: 'Wallmax ' + app.getVersion(), small_text: paused ? 'Pausiert' : 'Läuft' },
+    assets: { large_text: 'Wallmax ' + app.getVersion(), small_text: paused ? tm('Pausiert') : tm('Läuft') },
     instance: false
   };
   if (config.DISCORD_LARGE_IMAGE) act.assets.large_image = config.DISCORD_LARGE_IMAGE;
@@ -827,8 +832,8 @@ function buildActivity() {
   if (d.showButtons) {
     const ok = (u) => typeof u === 'string' && /^https:\/\//i.test(u) && u.length <= 512;
     const buttons = [];
-    if (ok(config.DISCORD_DOWNLOAD_URL)) buttons.push({ label: 'Wallmax herunterladen', url: config.DISCORD_DOWNLOAD_URL });
-    if (ok(config.DISCORD_INVITE)) buttons.push({ label: 'Discord-Server', url: config.DISCORD_INVITE });
+    if (ok(config.DISCORD_DOWNLOAD_URL)) buttons.push({ label: tm('Wallmax herunterladen'), url: config.DISCORD_DOWNLOAD_URL });
+    if (ok(config.DISCORD_INVITE)) buttons.push({ label: tm('Discord-Server'), url: config.DISCORD_INVITE });
     if (buttons.length) act.buttons = buttons;
   }
   return act;
@@ -941,30 +946,30 @@ function rebuildTray() {
     tray.on('double-click', openUI);
   }
   if (!authAllowed()) {
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Anmelden', click: openUI }, { type: 'separator' }, { label: 'Beenden', click: () => app.quit() }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: tm('Anmelden'), click: openUI }, { type: 'separator' }, { label: tm('Beenden'), click: () => app.quit() }]));
     return;
   }
   const favs = data.library.filter((i) => i.fav).slice(0, 10);
   const tpl = [
-    { label: 'Wallmax öffnen', click: openUI },
+    { label: tm('Wallmax öffnen'), click: openUI },
     { type: 'separator' },
-    { label: 'Nächstes Wallpaper', click: () => nextWallpaper(1) },
-    { label: 'Vorheriges Wallpaper', click: () => nextWallpaper(-1) },
-    { label: reasons.has('manual') ? 'Fortsetzen' : 'Pausieren', click: togglePause },
-    { label: S().muted ? 'Ton an' : 'Stumm', click: toggleMute }
+    { label: tm('Nächstes Wallpaper'), click: () => nextWallpaper(1) },
+    { label: tm('Vorheriges Wallpaper'), click: () => nextWallpaper(-1) },
+    { label: tm(reasons.has('manual') ? 'Fortsetzen' : 'Pausieren'), click: togglePause },
+    { label: tm(S().muted ? 'Ton an' : 'Stumm'), click: toggleMute }
   ];
   if (favs.length) {
     tpl.push({ type: 'separator' }, {
-      label: 'Favoriten',
+      label: tm('Favoriten'),
       submenu: favs.map((i) => ({
         label: i.name, type: 'radio', checked: i.id === data.current.default, click: () => applyWallpaper(i.id)
       }))
     });
   }
   if (update.state === 'ready') {
-    tpl.push({ type: 'separator' }, { label: 'Update installieren und neu starten', click: installUpdate });
+    tpl.push({ type: 'separator' }, { label: tm('Update installieren und neu starten'), click: installUpdate });
   }
-  tpl.push({ type: 'separator' }, { label: 'Beenden', click: () => app.quit() });
+  tpl.push({ type: 'separator' }, { label: tm('Beenden'), click: () => app.quit() });
   tray.setContextMenu(Menu.buildFromTemplate(tpl));
 }
 
@@ -1024,7 +1029,7 @@ function uiState() {
     sun: (() => {
       const L = S().location;
       const di = sunlib.dayInfo(new Date(), Number(L.lat), Number(L.lon));
-      const hm = (d) => (d ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : null);
+      const hm = (d) => (d ? d.toLocaleTimeString(timeLocale(), { hour: '2-digit', minute: '2-digit' }) : null);
       return { sunrise: hm(di.sunrise), sunset: hm(di.sunset), day: di.day };
     })(),
     themeDark: nativeTheme.shouldUseDarkColors,
@@ -1064,9 +1069,9 @@ async function importWallmax(file) {
   if (!fileName || !type || type !== m.type) throw new Error('Dieser Wallpaper-Typ wird nicht unterstützt.');
   if (type === 'html') {
     const r = await dialog.showMessageBox(uiWin && !uiWin.isDestroyed() ? uiWin : undefined, {
-      type: 'warning', buttons: ['Importieren', 'Abbrechen'], defaultId: 1, cancelId: 1,
-      message: 'HTML-Wallpaper importieren?',
-      detail: 'Dieses Wallpaper ist eine Webseite und kann Skripte ausführen. Importiere es nur, wenn du dem Absender vertraust.'
+      type: 'warning', buttons: [tm('Importieren'), tm('Abbrechen')], defaultId: 1, cancelId: 1,
+      message: tm('HTML-Wallpaper importieren?'),
+      detail: tm('Dieses Wallpaper ist eine Webseite und kann Skripte ausführen. Importiere es nur, wenn du dem Absender vertraust.')
     });
     if (r.response !== 0) return null;
   }
@@ -1088,9 +1093,9 @@ async function importWallmax(file) {
   const look = looklib.sanitizeLook(m.look);
   if (Object.keys(look).length) {
     const r = await dialog.showMessageBox(uiWin && !uiWin.isDestroyed() ? uiWin : undefined, {
-      type: 'question', buttons: ['Einstellungen übernehmen', 'Nur das Wallpaper'], defaultId: 1, cancelId: 1,
-      message: 'Diese Datei enthält Einstellungen',
-      detail: 'Sie ändern Bildanpassung, Filter, Uhr, Effekte und Maus-Einstellungen. Deine aktuellen Werte werden dabei überschrieben.'
+      type: 'question', buttons: [tm('Einstellungen übernehmen'), tm('Nur das Wallpaper')], defaultId: 1, cancelId: 1,
+      message: tm('Diese Datei enthält Einstellungen'),
+      detail: tm('Sie ändern Bildanpassung, Filter, Uhr, Effekte und Maus-Einstellungen. Deine aktuellen Werte werden dabei überschrieben.')
     });
     if (r.response === 0) {
       store.deepMerge(S(), look);
@@ -1211,6 +1216,7 @@ function onSettingsChanged(patch) {
   if (patch.daynight || patch.location) setupDayNight();
   if (patch.location && weatherTimer) refreshWeather();
   if (patch.hotkeys) registerHotkeys();
+  if (patch.lang !== undefined) { rebuildTray(); discordUpdate(); }
   if (patch.cursor) {
     if (patch.cursor.pointer) applyPointersSoon();
     if (patch.cursor.fx) setupCursorFx();
@@ -1262,7 +1268,7 @@ function registerIpc() {
     const exts = Object.values(MEDIA_TYPES).flat().map((e) => e.slice(1)).concat('wallmax');
     const r = await dialog.showOpenDialog(uiWin && !uiWin.isDestroyed() ? uiWin : undefined, {
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Wallpaper und .wallmax-Dateien', extensions: exts }]
+      filters: [{ name: tm('Wallpaper und .wallmax-Dateien'), extensions: exts }]
     });
     return r.canceled ? null : addFiles(r.filePaths);
   });
@@ -1273,10 +1279,10 @@ function registerIpc() {
     if (it.source) return { ok: false, message: 'Bilder von Wallhaven lassen sich nicht exportieren, die Rechte liegen bei den Urhebern.' };
     const parent = uiWin && !uiWin.isDestroyed() ? uiWin : undefined;
     const q = await dialog.showMessageBox(parent, {
-      type: 'question', buttons: ['Weiter', 'Abbrechen'], defaultId: 0, cancelId: 1,
-      message: 'Wallpaper exportieren',
-      detail: 'Auf Wunsch nimmt die Datei deine aktuellen Einstellungen mit (Bildanpassung, Filter, Uhr, Effekte, Maus). Wer die Datei importiert, entscheidet selbst, ob er sie übernimmt.',
-      checkboxLabel: 'Einstellungen mitnehmen', checkboxChecked: false
+      type: 'question', buttons: [tm('Fortfahren'), tm('Abbrechen')], defaultId: 0, cancelId: 1,
+      message: tm('Wallpaper exportieren'),
+      detail: tm('Auf Wunsch nimmt die Datei deine aktuellen Einstellungen mit (Bildanpassung, Filter, Uhr, Effekte, Maus). Wer die Datei importiert, entscheidet selbst, ob er sie übernimmt.'),
+      checkboxLabel: tm('Einstellungen mitnehmen'), checkboxChecked: false
     });
     if (q.response !== 0) return { ok: false, canceled: true };
     const withLook = q.checkboxChecked;
@@ -1382,7 +1388,7 @@ function registerIpc() {
   h('font:add', async () => {
     const r = await dialog.showOpenDialog(uiWin && !uiWin.isDestroyed() ? uiWin : undefined, {
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Schriftarten', extensions: ['ttf', 'otf', 'woff', 'woff2'] }]
+      filters: [{ name: tm('Schriftarten'), extensions: ['ttf', 'otf', 'woff', 'woff2'] }]
     });
     if (r.canceled) return false;
     for (const p of r.filePaths) {
@@ -1519,6 +1525,10 @@ function init() {
 
   data = store.load();
   profiles.ensure(data);
+  if (!data.meta.langInit) {                           // erster Start: Englisch, wenn Windows nicht auf Deutsch steht
+    data.meta.langInit = true;
+    try { if (!/^de/i.test(app.getLocale() || 'de')) data.settings.lang = 'en'; } catch (e) { /* bleibt Deutsch */ }
+  }
   store.setBeforeSave(() => profiles.syncActive(data));
   if (data.settings.attachMode === 'progman') data.settings.attachMode = 'raised';
   // Alte Uhr-Position (9 feste Plätze) in die neue freie Position umrechnen

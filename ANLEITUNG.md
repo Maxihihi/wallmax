@@ -4,10 +4,12 @@
 **Fertig und getestet**
 - Cloudflare Worker (Version 2): Anmeldung mit Discord (nur `identify`) oder mit Benutzername und Passwort, Profile (Name, Kurztext, Farbe), Passwort ändern und durch Admins zurücksetzen, Sperre nach Fehlversuchen, Sitzungen und Geräte, Privatsphäre-Schalter, Online-Liste, Ankündigungen, Sperren, Admin-Verwaltung, Bot-Schnittstelle, Konto löschen
 - Bot-Modul `wallmaxapi.js` für Flufy
-- App 1.5.0: Lokale Profile (Tab „Profile“), Glas-Design (abschaltbar), Login-Pflicht mit Discord oder mit Benutzername und Passwort (Login-Fenster mit Lizenz und Datenschutz, Konto erstellen), eigenes Profil (Anzeigename, Kurztext, Farbe), Passwort ändern, Einmal-Passwort nach Reset durch einen Admin, Startseite (Infos, Ankündigungen, kompakte Online-Liste), Mein Account (Geräte, fremde Geräte abmelden, Online-Liste ausblenden, Konto löschen), Verwaltung für Admins (Ankündigungen, Nutzer sperren und entsperren, Einstellungen, weitere Admins), Cursor-Tab, Discord-Status mit `wallmax_logo`, `config.json`
+- App 1.6.0: Deutsch und Englisch (Oberfläche, Tray-Menü, Dialoge, Discord-Status, Wallpaper-Widgets; pro Profil gespeichert, beim ersten Start passend zu Windows), Lokale Profile (Tab „Profile“), Glas-Design (abschaltbar), Login-Pflicht mit Discord oder mit Benutzername und Passwort (Login-Fenster mit Lizenz und Datenschutz, Konto erstellen), eigenes Profil (Anzeigename, Kurztext, Farbe), Passwort ändern, Einmal-Passwort nach Reset durch einen Admin, Startseite (Infos, Ankündigungen, kompakte Online-Liste), Mein Account (Geräte, fremde Geräte abmelden, Online-Liste ausblenden, Konto löschen), Verwaltung für Admins (Ankündigungen, Nutzer sperren und entsperren, Einstellungen, weitere Admins), Cursor-Tab, Discord-Status mit `wallmax_logo`, `config.json`
 
 **Noch nicht gebaut**
-Sprachumschaltung Deutsch/Englisch, Wetter-Effekte in der Oberfläche, Taskleisten-Stil, GPU- und Temperatur-Werte, CPU-Feinschliff.
+Wetter-Effekte in der Oberfläche, Taskleisten-Stil, GPU- und Temperatur-Werte, CPU-Feinschliff.
+
+**Zur Sprache:** Alle Texte der App sind deutsch geschrieben, Englisch kommt aus einer Übersetzungsliste (`src/shared/i18n-en.js`). Ein Text, der dort fehlt, bleibt deutsch. Namen und Texte, die Nutzer selbst eingeben (Wallpaper-Namen, Ankündigungen, Profil-Kurztexte), werden nie übersetzt. Anleitung, README und Website sind weiter deutsch.
 
 **WICHTIG zum Testen:** Die App verlangt jetzt die Anmeldung. Solange dein Worker noch nicht läuft, setzt du in der `config.json` der App `"authRequired": false`. Sonst zeigt Wallmax nur das Login-Fenster und keine Wallpaper. Nach dem Deployment des Workers stellst du es wieder auf `true`.
 

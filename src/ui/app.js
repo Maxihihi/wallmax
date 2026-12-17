@@ -297,6 +297,7 @@ function pageSettings() {
   if (S.update.state === 'error') upd = 'Prüfung fehlgeschlagen: ' + esc(S.update.message || '');
   return `<h1>Einstellungen</h1><p class="sub">Wallmax ${esc(S.version)}</p>
   <h2>Oberfläche</h2><div class="panel">
+    <div class="row"><div class="lbl">Sprache<div class="hint">Gilt für die ganze App und wird im Profil gespeichert.</div></div><div class="seg" data-nt><button class="${s.lang !== 'en' ? 'on' : ''}" data-act="lang" data-l="de">Deutsch</button><button class="${s.lang === 'en' ? 'on' : ''}" data-act="lang" data-l="en">English</button></div></div>
     ${sw('ui.blur', 'Glas-Effekt', 'Unschärfe hinter den Flächen. Auf einem schwachen PC kannst du sie abschalten.')}
     ${sw('ui.motion', 'Bewegter Hintergrund', 'Langsam wandernde Lichtflecken hinter der Oberfläche.')}</div>
   <h2>Spiele und Sparen</h2><div class="panel">
@@ -971,7 +972,7 @@ function avatarHtml(u, cls) {
   const c = colorOf(u);
   return `<span class="av ph ${cls || ''}" style="background:${c};color:${darkText(c) ? '#000' : '#fff'};border-color:${c}">${esc(Array.from(nameOf(u))[0].toUpperCase())}</span>`;
 }
-const fmtDate = (sec) => (sec ? new Date(sec * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'nie');
+const fmtDate = (sec) => (sec ? new Date(sec * 1000).toLocaleString(I18N.locale(), { dateStyle: 'medium', timeStyle: 'short' }) : 'nie');
 function ago(sec) {
   if (!sec) return 'nie';
   const d = Math.max(0, Math.floor(Date.now() / 1000) - sec);
@@ -1034,7 +1035,7 @@ function renderLogin() {
   const m = loginMethods();
   if (!lg.tab || (lg.tab === 'discord' && !m.discord) || (lg.tab === 'password' && !m.password)) lg.tab = m.discord ? 'discord' : 'password';
   if (lg.mode === 'register' && !m.registration) lg.mode = 'login';
-  const sig = [a.status, a.error, a.reason, lg.tab, lg.mode, m.discord, m.password, m.registration].join('|');
+  const sig = [a.status, a.error, a.reason, lg.tab, lg.mode, m.discord, m.password, m.registration, S.settings.lang].join('|');
   if (sig === lg.sig && el.innerHTML) return;          // nichts hat sich geändert: eingetippte Werte nicht wegwerfen
   lg.sig = sig;
   const head = '<img class="loginlogo" src="../../assets/logo.png" alt="">';
@@ -1072,7 +1073,8 @@ function renderLogin() {
       ${a.error && ERR_TEXT[a.error] ? `<div class="note warn"><p>${esc(ERR_TEXT[a.error])}</p></div>` : ''}
       ${a.status === 'banned' ? '' : tabs + panel}`;
   }
-  el.innerHTML = `<div class="loginbox">${head}${body}${legal}</div>`;
+  const langSw = `<div class="langsw"><button class="${S.settings.lang !== 'en' ? 'on' : ''}" data-act="lang" data-l="de">DE</button><button class="${S.settings.lang === 'en' ? 'on' : ''}" data-act="lang" data-l="en">EN</button></div>`;
+  el.innerHTML = `<div class="loginbox">${langSw}${head}${body}${legal}</div>`;
 }
 
 function renderAcctButton() {
@@ -1677,6 +1679,16 @@ const ACTIONS = {
     const r = await window.wm.profDelete(el.dataset.id);
     toast(r.ok ? 'Profil gelöscht' : (PROF_ERR[r.error] || 'Das hat nicht geklappt.'));
   },
+  lang: (el) => {
+    const l = el.dataset.l === 'en' ? 'en' : 'de';
+    if (S.settings.lang === l) return;
+    S.settings.lang = l;
+    I18N.setLang(l);
+    window.wm.setSettings({ lang: l });
+    if (page === 'settings') renderPage();
+    lg.sig = '';
+    if (!S.auth.allowed) renderLogin();
+  },
   discSearch: () => discSearch(1),
   discPage: (el) => discSearch((disc.meta ? disc.meta.page : 1) + Number(el.dataset.d)),
   discCat: (el) => {
@@ -1764,10 +1776,16 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Glas-Effekt und bewegter Hintergrund lassen sich abschalten (hilft auf schwachen PCs)
+function applyLang() {
+  const l = (S && S.settings && S.settings.lang) === 'en' ? 'en' : 'de';
+  if (I18N.lang() !== l) I18N.setLang(l);
+}
+
 function applyUiFlags() {
   const ui = (S && S.settings && S.settings.ui) || {};
   document.body.classList.toggle('noblur', ui.blur === false);
   document.body.classList.toggle('nomotion', ui.motion === false);
+  applyLang();
 }
 
 function onField(e) {
@@ -1897,6 +1915,7 @@ function onEvent(ev) {
 
 (async function boot() {
   S = await window.wm.state();
+  applyLang();
   window.wm.on(onEvent);
   applyFonts();
   applyUiFlags();

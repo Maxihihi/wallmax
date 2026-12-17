@@ -361,3 +361,8 @@ body.noblur #nav { background: rgba(10,10,10,.96); }
 .loginbox .btn.big { margin: 8px 0 2px; }
 .loginbox .legalrow { margin-top: 14px; }
 .pwrow input { flex: 1; min-width: 0; width: auto; }
+
+.loginbox { position: relative; }
+.langsw { position: absolute; top: 14px; right: 14px; display: inline-flex; border: 1px solid var(--glass-line2, #333); border-radius: 999px; overflow: hidden; }
+.langsw button { border: 0; background: none; color: var(--muted); padding: 4px 10px; font-size: 12px; }
+.langsw button.on { background: #fff; color: #000; font-weight: 600; }

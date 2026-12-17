@@ -2,6 +2,14 @@
 // Änderungsverlauf: Neueste Version zuerst. Pro Version eine kurze Liste auf Deutsch.
 module.exports = [
   {
+    version: '1.6.0',
+    items: [
+      'Deutsch und Englisch: Die ganze App, das Tray-Menü, die Dialoge und der Discord-Status gibt es jetzt in beiden Sprachen. Umschalten im Login-Fenster oder unter Einstellungen, Oberfläche. Die Sprache wird im Profil gespeichert.',
+      'Beim ersten Start wählt Wallmax die Sprache passend zu Windows.',
+      'Wetter und Countdown auf dem Wallpaper erscheinen ebenfalls in der gewählten Sprache.'
+    ]
+  },
+  {
     version: '1.5.0',
     items: [
       'Neuer Tab „Profile“: Speichere Einstellungen und Wallpaper in mehreren Profilen und wechsle mit einem Klick, zum Beispiel zwischen „Arbeit“, „Zocken“ und „Entspannen“.',

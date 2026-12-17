@@ -10,6 +10,7 @@ const DEFAULTS = {
   library: [],
   current: { default: null, monitors: {} },
   settings: {
+    lang: 'de',                 // de | en (Sprache der Oberfläche, pro Profil)
     ui: { blur: true, motion: true },
     autostart: false,
     startHidden: true,

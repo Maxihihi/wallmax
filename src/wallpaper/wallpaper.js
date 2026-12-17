@@ -48,7 +48,7 @@ function buildMedia(item) {
   media = { kind: '', node: null, play: null, url: '' };
   analyser = null;
   if (!item) return;
-  if (!item.exists) { msg.textContent = 'Datei nicht gefunden: ' + item.name; return; }
+  if (!item.exists) { msg.textContent = T('Datei nicht gefunden:') + ' ' + item.name; return; }
 
   if (item.type === 'image' || item.type === 'gif') {
     const img = document.createElement('img');
@@ -441,7 +441,7 @@ function buildWidget(n, type) {
   n.textContent = '';
   n._r = {};
   if (type === 'system') {
-    for (const [k, label, bar] of [['cpu', 'CPU', true], ['ram', 'RAM', true], ['net', 'Netz', false]]) {
+    for (const [k, label, bar] of [['cpu', 'CPU', true], ['ram', 'RAM', true], ['net', EN() ? 'Net' : 'Netz', false]]) {
       const row = el('div', 'row');
       row.appendChild(el('span', '', label));
       n._r[k] = el('span', '', '');
@@ -463,7 +463,7 @@ function buildWidget(n, type) {
   } else if (type === 'weather') {
     n._r.big = n.appendChild(el('div', 'big'));
     n._r.desc = n.appendChild(el('div', ''));
-    n._r.credit = n.appendChild(el('div', 'small', 'Wetterdaten von Open-Meteo.com'));
+    n._r.credit = n.appendChild(el('div', 'small', T('Wetterdaten von Open-Meteo.com')));
   } else if (type === 'nowplaying') {
     n._r.title = n.appendChild(el('div', ''));
     n._r.artist = n.appendChild(el('div', 'small'));
@@ -482,16 +482,16 @@ function fillWidget(n, w) {
   } else if (w.type === 'countdown') {
     r.label.textContent = w.label || '';
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w.date || '');
-    if (!m) { r.big.textContent = 'Datum wählen'; r.unit.textContent = ''; return; }
+    if (!m) { r.big.textContent = T('Datum wählen'); r.unit.textContent = ''; return; }
     const now = new Date();
     const days = Math.round((new Date(+m[1], +m[2] - 1, +m[3]) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
-    r.big.textContent = days > 0 ? String(days) : days === 0 ? 'Heute' : 'Vorbei';
-    r.unit.textContent = days > 0 ? (days === 1 ? 'Tag' : 'Tage') : '';
+    r.big.textContent = days > 0 ? String(days) : days === 0 ? (EN() ? 'Today' : 'Heute') : (EN() ? 'Over' : 'Vorbei');
+    r.unit.textContent = days > 0 ? (EN() ? (days === 1 ? 'day' : 'days') : (days === 1 ? 'Tag' : 'Tage')) : '';
   } else if (w.type === 'text') {
     r.text.textContent = w.text || '';
   } else if (w.type === 'weather') {
     r.big.textContent = data.weather ? data.weather.temp + '°' : '...';
-    r.desc.textContent = data.weather ? data.weather.text : 'Wetter wird geladen';
+    r.desc.textContent = data.weather ? T(data.weather.text) : T('Wetter wird geladen');
   } else if (w.type === 'nowplaying') {
     const p = data.playing;
     const has = !!(p && p.title);
@@ -570,7 +570,10 @@ function apply(s) {
   applyPlayback();
 }
 
-window.wm.onState(apply);
+let LANG = 'de';
+const EN = () => LANG === 'en';
+const T = (s) => (EN() && window.I18N_EN ? window.I18N_EN.tr(s) : s);
+window.wm.onState((s) => { if (s && s.lang) LANG = s.lang; apply(s); });
 window.wm.onData((d) => { data = d; updateWidgets(); });
 window.wm.onMouse((m) => {
   lastMouse = m;
