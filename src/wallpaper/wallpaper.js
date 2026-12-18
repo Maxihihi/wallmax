@@ -463,7 +463,6 @@ function buildWidget(n, type) {
   } else if (type === 'weather') {
     n._r.big = n.appendChild(el('div', 'big'));
     n._r.desc = n.appendChild(el('div', ''));
-    n._r.credit = n.appendChild(el('div', 'small', T('Wetterdaten von Open-Meteo.com')));
   } else if (type === 'nowplaying') {
     n._r.title = n.appendChild(el('div', ''));
     n._r.artist = n.appendChild(el('div', 'small'));

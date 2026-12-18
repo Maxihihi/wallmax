@@ -314,6 +314,14 @@ function pageSettings() {
   <h2>Monitore</h2><div class="panel">
     ${sw('perMonitor', 'Pro Monitor ein eigenes Wallpaper', '', true)}${S.displays.length > 1 ? sw('panorama', 'Ein Wallpaper über alle Monitore (Panorama)', 'Das Bild wird über alle Bildschirme gespannt. Bei Videos können die Monitore leicht auseinanderlaufen.', true) : ''}${mons}
   </div>
+  <h2>Taskleiste</h2><div class="panel">
+    ${S.win32 ? '' : '<div class="row"><div class="lbl">Nur unter Windows verfügbar.</div></div>'}
+    ${S.win32 && S.winBuild >= 22621 ? `<div class="row"><div class="lbl" style="color:#ff8a3d">Dein Windows (Build ${S.winBuild}) zeichnet die Taskleiste selbst. Diese Methode hat dort meistens keine sichtbare Wirkung, auch wenn Wallmax keinen Fehler meldet.<div class="hint">Für Windows 11 ab 22H2 empfehle ich das kostenlose Programm TranslucentTB. Es läuft problemlos neben Wallmax.</div></div><button class="btn" data-act="openUrl" data-url="https://github.com/TranslucentTB/TranslucentTB/releases/latest">TranslucentTB öffnen</button></div>` : ''}
+    ${sel('taskbar.style', 'Stil der Taskleiste', [['off', 'Aus (Windows-Standard)'], ['clear', 'Durchsichtig'], ['blur', 'Unschärfe'], ['acrylic', 'Acryl (Milchglas)'], ['dim', 'Abgedunkelt']])}
+    ${rng('taskbar.opacity', 'Stärke', 0, 100, 1, '%', 'Wie stark die Taskleiste getönt oder abgedunkelt wird.')}
+    <div class="row"><div class="lbl">Farbe der Tönung<div class="hint">Gilt für Unschärfe, Acryl und Abgedunkelt.</div></div><input type="color" data-set="taskbar.color" data-kind="str" value="${esc((S.settings.taskbar && S.settings.taskbar.color) || '#000000')}"></div>
+    ${S.taskbarStatus && !S.taskbarStatus.ok ? `<div class="row"><div class="lbl" style="color:#ff8a3d">Die Taskleiste konnte nicht angepasst werden: ${esc(S.taskbarStatus.message)}</div></div>` : ''}
+    <div class="row"><div class="lbl"><div class="hint">Experimentell: Wallmax nutzt dafür eine nicht offizielle Windows-Funktion. Windows kann den Stil kurz zurücksetzen, zum Beispiel beim Öffnen des Startmenüs, Wallmax setzt ihn dann wieder. Auf neueren Windows-11-Versionen kann die Wirkung schwächer ausfallen oder fehlen. Beim Beenden stellt Wallmax den Windows-Standard wieder her.</div></div></div></div>
   <h2>Sperrbildschirm</h2><div class="panel"><div class="row"><div class="lbl">Aktuelles Wallpaper als Sperrbildschirm</div>
     <button class="btn" data-act="lock">Übernehmen</button></div>
     <div class="row"><div class="hint">Windows erlaubt dort nur ein Standbild. Bei Videos oder Animationen wird der aktuelle Bildausschnitt verwendet.</div></div></div>

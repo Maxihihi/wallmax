@@ -2,6 +2,25 @@
 // Änderungsverlauf: Neueste Version zuerst. Pro Version eine kurze Liste auf Deutsch.
 module.exports = [
   {
+    version: '1.8.1',
+    items: [
+      'Taskleiste: Wallmax erkennt jetzt, wenn dein Windows 11 die Taskleiste selbst zeichnet (ab Version 22H2), und sagt dir das offen, statt einen Schalter ohne Wirkung zu zeigen. Dazu gibt es einen Link zu TranslucentTB.'
+    ]
+  },
+  {
+    version: '1.8.0',
+    items: [
+      'Taskleiste: eigene Farbe für die Tönung bei Unschärfe, Acryl und Abgedunkelt.',
+      'Hinweis zur Taskleiste auf neueren Windows-11-Versionen in den Einstellungen.'
+    ]
+  },
+  {
+    version: '1.7.0',
+    items: [
+      'Neue Einstellung „Taskleiste“: Stil durchsichtig, Unschärfe, Acryl oder abgedunkelt, mit einstellbarer Stärke. Beim Beenden kommt der Windows-Standard zurück. Experimentell.'
+    ]
+  },
+  {
     version: '1.6.0',
     items: [
       'Deutsch und Englisch: Die ganze App, das Tray-Menü, die Dialoge und der Discord-Status gibt es jetzt in beiden Sprachen. Umschalten im Login-Fenster oder unter Einstellungen, Oberfläche. Die Sprache wird im Profil gespeichert.',

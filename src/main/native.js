@@ -53,7 +53,9 @@ function load() {
     const user32 = k.load('user32.dll');
     const shell32 = k.load('shell32.dll');
     k.proto('bool __stdcall WmEnumProc(intptr hwnd, intptr lparam)');
+    k.struct('WmCompAttr', { attrib: 'int', data: 'void *', size: 'size_t' });
     api = {
+      SetWindowCompositionAttribute: user32.func('int __stdcall SetWindowCompositionAttribute(intptr hwnd, WmCompAttr *data)'),
       FindWindowW: user32.func('intptr __stdcall FindWindowW(str16 cls, str16 name)'),
       FindWindowExW: user32.func('intptr __stdcall FindWindowExW(intptr parent, intptr after, str16 cls, str16 name)'),
       SendMessageTimeoutW: user32.func('intptr __stdcall SendMessageTimeoutW(intptr hwnd, uint msg, uintptr wparam, intptr lparam, uint flags, uint timeout, void *result)'),
@@ -382,7 +384,55 @@ function diagnose() {
   return lines.join('\n');
 }
 
+// Taskleisten-Stil (wie bei TranslucentTB): inoffizielle Windows-Funktion SetWindowCompositionAttribute mit einer
+// ACCENT_POLICY. Zustände: 0 aus (Windows-Standard), 2 Farbverlauf (durchsichtig/abgedunkelt), 3 Unschärfe, 4 Acryl.
+function accentFor(style, opacity, tint) {
+  const pct = Math.min(100, Math.max(0, Number.isFinite(Number(opacity)) ? Number(opacity) : 60));
+  const alpha = Math.round(pct * 2.55);
+  const m = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(String(tint || ''));
+  const [r, g, b] = m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 0, 0];
+  const color = (al) => (((al & 0xff) << 24) | (b << 16) | (g << 8) | r) >>> 0;     // ABGR: Tönung mit Deckkraft
+  switch (style) {
+    case 'clear': return { state: 2, flags: 2, color: 0 };
+    case 'dim': return { state: 2, flags: 2, color: color(Math.max(1, alpha)) };
+    case 'blur': return { state: 3, flags: 2, color: color(Math.max(1, alpha)) };
+    case 'acrylic': return { state: 4, flags: 2, color: color(Math.max(1, alpha)) };
+    default: return { state: 0, flags: 0, color: 0 };      // aus: Windows-Standard
+  }
+}
+
+function setTaskbar(style, opacity, tint) {
+  const a = load();
+  if (!a) return { ok: false, error: loadError ? loadError.message : 'Nur unter Windows verfügbar' };
+  try {
+    const wins = [];
+    const main = a.FindWindowW('Shell_TrayWnd', null);
+    if (main) wins.push(main);
+    let h = 0;
+    for (let i = 0; i < 16; i++) {                         // Taskleisten weiterer Monitore
+      h = a.FindWindowExW(0, h, 'Shell_SecondaryTrayWnd', null);
+      if (!h) break;
+      wins.push(h);
+    }
+    if (!wins.length) return { ok: false, error: 'Taskleiste nicht gefunden', count: 0 };
+    const ac = accentFor(style, opacity, tint);
+    let bad = 0;
+    for (const w of wins) {
+      const buf = Buffer.alloc(16);
+      buf.writeInt32LE(ac.state, 0);
+      buf.writeInt32LE(ac.flags, 4);
+      buf.writeUInt32LE(ac.color, 8);
+      buf.writeInt32LE(0, 12);
+      if (!a.SetWindowCompositionAttribute(w, { attrib: 19, data: buf, size: 16 })) bad++;
+    }
+    return bad ? { ok: false, error: 'Der Taskleisten-Stil konnte nicht gesetzt werden', count: wins.length } : { ok: true, count: wins.length };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+}
+
 module.exports = {
+  setTaskbar, accentFor,
   attachToDesktop, isAttached, notificationState, foreground, setWindowsWallpaper, setLockScreen,
   restoreCursors, setSystemCursor, mouseButtons,
   diagnose, lastError, load, detectLayout

@@ -561,6 +561,23 @@ function applyPointersSoon() {
   ptrTimer = setTimeout(applyPointers, 600);
 }
 
+// ---- Taskleisten-Stil
+let tbApplied = false;
+let tbStatus = { ok: true, message: '' };
+function applyTaskbar() {
+  const t = S().taskbar || { style: 'off', opacity: 60, color: '#000000' };
+  const want = !!t.style && t.style !== 'off' && authAllowed();
+  if (!want) {
+    if (tbApplied) { native.setTaskbar('off', 0); tbApplied = false; }
+    if (!tbStatus.ok) { tbStatus = { ok: true, message: '' }; broadcast('status'); }
+    return;
+  }
+  const r = native.setTaskbar(t.style, t.opacity, t.color);
+  tbApplied = true;
+  const next = r.ok ? { ok: true, message: '' } : { ok: false, message: r.error || 'Unbekannter Fehler' };
+  if (next.ok !== tbStatus.ok || next.message !== tbStatus.message) { tbStatus = next; broadcast('status'); }
+}
+
 function onAuthChanged() {
   const allowed = authAllowed();
   if (allowed !== lastAllowed) {
@@ -570,6 +587,7 @@ function onAuthChanged() {
     if (S().cursor.pointer.enabled) applyPointersSoon();
     discordSync(true);
     rebuildTray();
+    applyTaskbar();
     if (!allowed) openUI();
   }
   broadcast('auth');
@@ -704,6 +722,7 @@ function poll() {
   const s = S();
   let changed = false;
   checkAttachments();
+  applyTaskbar();                       // Windows setzt den Stil manchmal zurück, daher regelmäßig erneuern
 
   const q = s.gameMode === 'off' ? 0 : native.notificationState();
   const g = q === 2 || q === 3 || q === 4;
@@ -1041,8 +1060,10 @@ function uiState() {
     home: auth ? auth.state.home : null,
     appConfig: { legalContact: config.legalContact, discordInvite: config.DISCORD_INVITE, version: app.getVersion() },
     profiles: profileList(),
+    taskbarStatus: tbStatus,
     cursorStatus: ptrStatus,
     win32: process.platform === 'win32',
+    winBuild: process.platform === 'win32' ? (parseInt(String(os.release()).split('.')[2], 10) || 0) : 0,
     discord: discordStatus,
     discordPreview: (() => { const a = buildActivity(); return { details: a.details, state: a.state, buttons: (a.buttons || []).map((b) => b.label) }; })(),
     discordAvailable: /^\d{15,25}$/.test(String(config.DISCORD_CLIENT_ID || '').trim()),
@@ -1196,6 +1217,7 @@ async function setLockScreenFromCurrent() {
 // IPC
 // ---------------------------------------------------------------------------
 function onSettingsChanged(patch) {
+  if (patch.taskbar) applyTaskbar();
   // Schnellweg: Nur die Uhr wird verschoben (beim Ziehen kommen viele kleine Änderungen)
   const keys = Object.keys(patch);
   if (keys.length === 1 && patch.clock && Object.keys(patch.clock).every((k) => k === 'x' || k === 'y')) {
@@ -1610,6 +1632,7 @@ if (gotLock) {
   app.on('window-all-closed', () => { /* App läuft im Tray weiter */ });
   app.on('before-quit', () => {
     clearInterval(pollTimer);
+    if (tbApplied) { native.setTaskbar('off', 0); tbApplied = false; }
     clearInterval(slideTimer);
     clearInterval(schedTimer);
     clearInterval(dayTimer);

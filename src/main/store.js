@@ -12,6 +12,7 @@ const DEFAULTS = {
   settings: {
     lang: 'de',                 // de | en (Sprache der Oberfläche, pro Profil)
     ui: { blur: true, motion: true },
+    taskbar: { style: 'off', opacity: 60, color: '#000000' },
     autostart: false,
     startHidden: true,
     gameMode: 'pause',          // pause | mute | off
