@@ -2,6 +2,15 @@
 // Änderungsverlauf: Neueste Version zuerst. Pro Version eine kurze Liste auf Deutsch.
 module.exports = [
   {
+    version: '1.9.0',
+    items: [
+      'Wetter-Effekte in der App: Regen, Schnee, Gewitter, Sonne, Wolken, Nebel und Sterne hinter der Oberfläche, passend zum echten Wetter. Sparsam und abschaltbar.',
+      'Neue Wetter-Einstellungen: Stadt suchen, °C oder °F und wie oft das Wetter aktualisiert wird. Auf der Startseite zeigt eine Karte das aktuelle Wetter.',
+      'Alle Effekte lassen sich unter „Effekte ausprobieren“ testen.',
+      'Das Wetter-Widget auf dem Wallpaper zeigt auf Wunsch Fahrenheit.'
+    ]
+  },
+  {
     version: '1.8.1',
     items: [
       'Taskleiste: Wallmax erkennt jetzt, wenn dein Windows 11 die Taskleiste selbst zeichnet (ab Version 22H2), und sagt dir das offen, statt einen Schalter ohne Wirkung zu zeigen. Dazu gibt es einen Link zu TranslucentTB.'

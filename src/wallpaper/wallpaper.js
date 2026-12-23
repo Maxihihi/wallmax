@@ -489,7 +489,7 @@ function fillWidget(n, w) {
   } else if (w.type === 'text') {
     r.text.textContent = w.text || '';
   } else if (w.type === 'weather') {
-    r.big.textContent = data.weather ? data.weather.temp + '°' : '...';
+    r.big.textContent = data.weather ? (UNIT === 'f' ? Math.round(data.weather.temp * 9 / 5 + 32) : data.weather.temp) + '°' : '...';
     r.desc.textContent = data.weather ? T(data.weather.text) : T('Wetter wird geladen');
   } else if (w.type === 'nowplaying') {
     const p = data.playing;
@@ -570,9 +570,10 @@ function apply(s) {
 }
 
 let LANG = 'de';
+let UNIT = 'c';
 const EN = () => LANG === 'en';
 const T = (s) => (EN() && window.I18N_EN ? window.I18N_EN.tr(s) : s);
-window.wm.onState((s) => { if (s && s.lang) LANG = s.lang; apply(s); });
+window.wm.onState((s) => { if (s && s.lang) LANG = s.lang; if (s && s.unit) UNIT = s.unit; apply(s); });
 window.wm.onData((d) => { data = d; updateWidgets(); });
 window.wm.onMouse((m) => {
   lastMouse = m;

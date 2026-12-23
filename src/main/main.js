@@ -197,7 +197,7 @@ function payloadFor(displayId) {
   const it = itemFor(displayId);
   return {
     item: it ? { type: it.type, name: it.name, url: pathToFileURL(it.path).href, exists: fs.existsSync(it.path) } : null,
-    lang: s.lang === 'en' ? 'en' : 'de', fit: s.fit, loop: s.loop, volume: s.volume, muted: isMuted(), paused: isPaused(), saver: s.saver,
+    lang: s.lang === 'en' ? 'en' : 'de', unit: s.ui.weather.unit === 'f' ? 'f' : 'c', fit: s.fit, loop: s.loop, volume: s.volume, muted: isMuted(), paused: isPaused(), saver: s.saver,
     filters: s.filters, clock: clockFor(displayId), fonts: fontList(),
     fx: s.fx, mouse: s.mouse, widgets: widgetsFor(displayId), widgetStyle: s.widgetStyle, span: spanFor(displayId), data: liveData
   };
@@ -384,15 +384,28 @@ function sampleSystem() {
   });
 }
 
-async function refreshWeather() {
+let wxStamp = { t: 0, key: '' };
+const weatherMinutes = () => [10, 30, 60, 120].includes(Number(S().ui.weather.interval)) ? Number(S().ui.weather.interval) : 30;
+
+// Holt das Wetter (für das Widget und die Oberfläche). Ohne "force" kommt es aus dem Zwischenspeicher, solange er frisch ist.
+async function getWeather(force) {
   const L = S().location;
-  try {
-    liveData.weather = await sources.fetchWeather(Number(L.lat), Number(L.lon));
-  } catch (e) {
-    log('Wetter:', (e && e.message) || e);
-  }
+  const key = Number(L.lat).toFixed(3) + ',' + Number(L.lon).toFixed(3);
+  if (!force && liveData.weather && wxStamp.key === key && Date.now() - wxStamp.t < weatherMinutes() * 60000) return liveData.weather;
+  const w = await sources.fetchWeather(Number(L.lat), Number(L.lon));
+  liveData.weather = w;
+  wxStamp = { t: Date.now(), key };
   pushData();
+  broadcast('weather');
+  return w;
 }
+
+async function refreshWeather() {
+  try { await getWeather(true); } catch (e) { log('Wetter:', (e && e.message) || e); pushData(); }
+}
+
+// einfache Begrenzung der Ortssuche
+const geoHits = [];
 
 function startNowPlaying() {
   if (npProc || process.platform !== 'win32') return;
@@ -434,7 +447,7 @@ function setupData() {
   const needNp = active && types.has('nowplaying');
   if (needSys && !sysTimer) { lastCpu = null; lastNet = null; sampleSystem(); sysTimer = setInterval(sampleSystem, 2000); }
   if (!needSys && sysTimer) { clearInterval(sysTimer); sysTimer = null; }
-  if (needWeather && !weatherTimer) { refreshWeather(); weatherTimer = setInterval(refreshWeather, 30 * 60 * 1000); }
+  if (needWeather && !weatherTimer) { refreshWeather(); weatherTimer = setInterval(refreshWeather, weatherMinutes() * 60 * 1000); }
   if (!needWeather && weatherTimer) { clearInterval(weatherTimer); weatherTimer = null; }
   if (needNp) startNowPlaying(); else stopNowPlaying();
 }
@@ -1060,6 +1073,7 @@ function uiState() {
     home: auth ? auth.state.home : null,
     appConfig: { legalContact: config.legalContact, discordInvite: config.DISCORD_INVITE, version: app.getVersion() },
     profiles: profileList(),
+    weather: liveData.weather,
     taskbarStatus: tbStatus,
     cursorStatus: ptrStatus,
     win32: process.platform === 'win32',
@@ -1237,6 +1251,7 @@ function onSettingsChanged(patch) {
   if ('autostart' in patch || 'startHidden' in patch) applyAutostart();
   if (patch.daynight || patch.location) setupDayNight();
   if (patch.location && weatherTimer) refreshWeather();
+  if (patch.ui && patch.ui.weather && patch.ui.weather.interval !== undefined && weatherTimer) { clearInterval(weatherTimer); weatherTimer = null; setupData(); }
   if (patch.hotkeys) registerHotkeys();
   if (patch.lang !== undefined) { rebuildTray(); discordUpdate(); }
   if (patch.cursor) {
@@ -1331,6 +1346,16 @@ function registerIpc() {
     if (!(e instanceof wallhaven.WallhavenError)) log('Wallhaven-Fehler:', (e && e.stack) || e);
     return { ok: false, code: (e && e.code) || 'error', message: (e instanceof wallhaven.WallhavenError ? e.message : 'Unbekannter Fehler bei Wallhaven.'), retryIn: e && e.retryIn };
   };
+  h('weather:get', async (force) => {
+    try { return { ok: true, weather: await getWeather(!!force) }; } catch (e) { return { ok: false, error: (e && e.message) || 'Unbekannter Fehler' }; }
+  });
+  h('geo:search', async (query) => {
+    const t = Date.now();
+    while (geoHits.length && t - geoHits[0] > 60000) geoHits.shift();
+    if (geoHits.length >= 20) return { ok: false, error: 'Zu viele Anfragen.' };
+    geoHits.push(t);
+    try { return { ok: true, results: await sources.geocode(query, S().lang) }; } catch (e) { return { ok: false, error: (e && e.message) || 'Unbekannter Fehler' }; }
+  });
   h('wh:search', async (params) => {
     const p = Object.assign({}, params);
     if (p.res === 'monitor') {

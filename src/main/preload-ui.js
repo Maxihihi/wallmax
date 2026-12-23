@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('wm', {
   profRename: (id, name) => inv('prof:rename', id, name),
   profDelete: (id) => inv('prof:delete', id),
   profSwitch: (id) => inv('prof:switch', id),
+  weatherGet: (force) => inv('weather:get', force),
+  geoSearch: (q) => inv('geo:search', q),
   authLogin: () => inv('auth:login'),
   authPassword: (kind, username, password, displayName) => inv('auth:password', kind, username, password, displayName),
   authCancel: () => inv('auth:cancel'),

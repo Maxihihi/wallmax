@@ -50,14 +50,32 @@ async function fetchWeather(lat, lon, doFetch) {
   const f = doFetch || ((...a) => globalThis.fetch(...a));
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error('Ungültiger Standort');
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3) +
-    '&current=temperature_2m,weather_code&timezone=auto';
+    '&current=temperature_2m,weather_code,is_day&timezone=auto';
   const res = await f(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error('Wetterdienst antwortet mit Fehler ' + res.status);
   const j = await res.json();
   const c = j && j.current;
   if (!c || !Number.isFinite(Number(c.temperature_2m))) throw new Error('Unerwartete Antwort des Wetterdienstes');
   const code = Number(c.weather_code);
-  return { temp: Math.round(Number(c.temperature_2m)), code, text: weatherText(code) };
+  return { temp: Math.round(Number(c.temperature_2m)), code, text: weatherText(code), isDay: c.is_day === undefined ? true : Number(c.is_day) === 1 };
+}
+
+// Ortssuche über die Geocoding-Schnittstelle von Open-Meteo (Suchbegriff geht an open-meteo.com)
+async function geocode(query, lang, doFetch) {
+  const f = doFetch || ((...a) => globalThis.fetch(...a));
+  const q = String(query == null ? '' : query).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (q.length < 2 || q.length > 60) throw new Error('Bitte gib mindestens zwei Buchstaben ein.');
+  const url = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=6&format=json&language=' + (lang === 'en' ? 'en' : 'de');
+  const res = await f(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error('Ortssuche antwortet mit Fehler ' + res.status);
+  const j = await res.json();
+  const list = Array.isArray(j && j.results) ? j.results : [];
+  return list
+    .filter((r) => r && Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)) && r.name)
+    .map((r) => ({
+      name: String(r.name).slice(0, 60), region: String(r.admin1 || '').slice(0, 60), country: String(r.country || '').slice(0, 60),
+      lat: Math.round(Number(r.latitude) * 1000) / 1000, lon: Math.round(Number(r.longitude) * 1000) / 1000
+    }));
 }
 
 // Skript, das dauerhaft läuft und alle 3 Sekunden den aktuellen Medientitel von Windows ausgibt.
@@ -96,4 +114,4 @@ function parseNowPlaying(line) {
   } catch (e) { return null; }
 }
 
-module.exports = { cpuSample, cpuPercent, parseNetstat, netRate, weatherText, fetchWeather, nowPlayingScript, parseNowPlaying };
+module.exports = { cpuSample, cpuPercent, parseNetstat, netRate, weatherText, fetchWeather, geocode, nowPlayingScript, parseNowPlaying };

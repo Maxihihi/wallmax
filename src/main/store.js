@@ -11,7 +11,7 @@ const DEFAULTS = {
   current: { default: null, monitors: {} },
   settings: {
     lang: 'de',                 // de | en (Sprache der Oberfläche, pro Profil)
-    ui: { blur: true, motion: true },
+    ui: { blur: true, motion: true, weather: { effects: true, unit: 'c', interval: 30 } },
     taskbar: { style: 'off', opacity: 60, color: '#000000' },
     autostart: false,
     startHidden: true,
@@ -40,7 +40,7 @@ const DEFAULTS = {
     fonts: [],
     fx: { rain: false, snow: false, stars: false, grain: false, scanlines: false, glitch: false, intensity: 50 },
     mouse: { parallax: false, strength: 40, html: true },
-    location: { city: 'berlin', lat: 52.52, lon: 13.405 },
+    location: { city: 'berlin', name: '', lat: 52.52, lon: 13.405 },
     daynight: { enabled: false, mode: 'theme', dayId: '', nightId: '' },
     widgets: [],
     widgetStyle: { font: 'Segoe UI', weight: 400, color: '#ffffff', opacity: 90, shadow: true },

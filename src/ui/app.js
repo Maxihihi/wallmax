@@ -300,6 +300,17 @@ function pageSettings() {
     <div class="row"><div class="lbl">Sprache<div class="hint">Gilt für die ganze App und wird im Profil gespeichert.</div></div><div class="seg" data-nt><button class="${s.lang !== 'en' ? 'on' : ''}" data-act="lang" data-l="de">Deutsch</button><button class="${s.lang === 'en' ? 'on' : ''}" data-act="lang" data-l="en">English</button></div></div>
     ${sw('ui.blur', 'Glas-Effekt', 'Unschärfe hinter den Flächen. Auf einem schwachen PC kannst du sie abschalten.')}
     ${sw('ui.motion', 'Bewegter Hintergrund', 'Langsam wandernde Lichtflecken hinter der Oberfläche.')}</div>
+  <h2>Wetter</h2><div class="panel">
+    ${sw('ui.weather.effects', 'Wetter-Effekte in der App', 'Zeigt Regen, Schnee, Gewitter, Sonne, Wolken, Nebel oder Sterne hinter der Oberfläche, passend zum echten Wetter an deinem Ort. Sparsam und jederzeit abschaltbar.')}
+    <div class="row"><div class="lbl">Ort<div class="hint" id="wxplace">${esc(placeName())}</div></div><div class="ctl"><input type="text" id="wx-q" placeholder="Stadt suchen" maxlength="60" spellcheck="false"><button class="btn" data-act="geoSearch">Suchen</button></div></div>
+    <div class="wxres" id="wxres">${wxResultsHtml()}</div>
+    ${sel('ui.weather.unit', 'Temperatur', [['c', '°C (Celsius)'], ['f', '°F (Fahrenheit)']])}
+    ${sel('ui.weather.interval', 'Aktualisieren alle', [['10', '10 Minuten'], ['30', '30 Minuten'], ['60', '1 Stunde'], ['120', '2 Stunden']])}
+    <div class="row"><div class="lbl">Aktuell<div class="hint" id="wxnow">${esc(weatherNowText())}</div></div><button class="btn" data-act="wxRefresh">Jetzt aktualisieren</button></div>
+    <div class="row"><div class="lbl">Effekte ausprobieren<div class="hint">Zeigt den Effekt, ohne dein echtes Wetter zu ändern. Beim Wechsel der Seite ist wieder das echte Wetter aktiv.</div></div>
+      <div class="chips">${[['', 'Echtes Wetter'], ['rain', 'Regen'], ['snow', 'Schnee'], ['storm', 'Gewitter'], ['sun', 'Sonne'], ['night', 'Nacht'], ['cloud', 'Wolken'], ['fog', 'Nebel']].map(([v, t]) => `<button class="chip${wxs.preview === v ? ' on' : ''}" data-act="wxPreview" data-v="${v}">${t}</button>`).join('')}</div></div>
+    <div class="row"><div class="lbl hint">Die Ortssuche und das Wetter kommen von Open-Meteo.com. Dabei geht nur der Suchbegriff oder der auf drei Stellen gerundete Standort dorthin.</div></div>
+  </div>
   <h2>Spiele und Sparen</h2><div class="panel">
     ${sel('gameMode', 'Bei Vollbild-Apps und Spielen', [['pause', 'Wallpaper pausieren'], ['mute', 'Nur Ton stummschalten'], ['off', 'Nichts tun']])}
     ${sw('pauseOnMaximized', 'Pausieren, wenn ein Fenster maximiert ist', 'Spart Leistung, solange du den Desktop nicht siehst.')}
@@ -1092,6 +1103,10 @@ function renderAcctButton() {
   box.innerHTML = `<button class="acct${page === 'account' ? ' on' : ''}" data-act="nav" data-page="account">${avatarHtml(a.user)}<span class="nm"><b>${esc(nameOf(a.user))}</b><span>Mein Account</span></span></button>`;
 }
 
+function wxResultsHtml() {
+  return wxs.results.map((r, i) => `<button data-act="geoPick" data-i="${i}">${esc(r.name)}<small>${esc([r.region, r.country].filter(Boolean).join(', '))}</small></button>`).join('');
+}
+
 function pageHome() {
   const h = S.home;
   const a = S.auth;
@@ -1106,6 +1121,7 @@ function pageHome() {
     : '<div class="empty"><b>Keine Ankündigungen</b>Sobald es Neuigkeiten gibt, stehen sie hier.</div>';
   return `<h1>Startseite</h1><p class="sub">${a.user ? 'Schön, dass du da bist, ' + esc(nameOf(a.user)) + '.' : 'Willkommen bei Wallmax.'}${a.status === 'offline' ? ' Gerade ohne Verbindung zum Server, es werden die letzten bekannten Daten gezeigt.' : ''}</p>
   <div class="homegrid"><div>
+    <div id="wxchip" class="wxchip"${S.weather ? '' : ' hidden'}>${weatherChipHtml()}</div>
     <div class="panel pad"><b>Über Wallmax</b><p class="infotext">${esc(info)}</p>
       ${invite ? `<button class="btn" data-act="openUrl" data-url="${esc(invite)}">Discord-Server beitreten</button>` : ''}<span class="verbadge">Version ${esc((S.appConfig && S.appConfig.version) || S.version)}</span></div>
     <h2>Ankündigungen</h2>${annHtml}
@@ -1446,6 +1462,7 @@ window.addEventListener('resize', paintClockPreview);
 const ACTIONS = {
   nav: (el) => {
     page = el.dataset.page;
+    if (wxs.preview) { wxs.preview = ''; updateWeatherKind(); }
     if (page === 'account') acc.stale = true;
     if (page === 'admin') adm.stale = true;
     renderPage();
@@ -1697,6 +1714,32 @@ const ACTIONS = {
     lg.sig = '';
     if (!S.auth.allowed) renderLogin();
   },
+  geoSearch: async () => {
+    const q = ($('#wx-q').value || '').trim();
+    if (q.length < 2) return toast('Bitte gib mindestens zwei Buchstaben ein.');
+    const r = await window.wm.geoSearch(q);
+    if (!r || !r.ok) return toast((r && r.error) || 'Die Suche hat nicht geklappt.');
+    wxs.results = r.results;
+    $('#wxres').innerHTML = r.results.length ? wxResultsHtml() : '<span class="hint" style="padding:8px 4px">Keinen Ort gefunden.</span>';
+  },
+  geoPick: async (el) => {
+    const r = wxs.results[Number(el.dataset.i)];
+    if (!r) return;
+    const loc = { city: 'custom', name: r.name, lat: r.lat, lon: r.lon };
+    Object.assign(S.settings.location, loc);
+    window.wm.setSettings({ location: loc });
+    wxs.results = [];
+    $('#wxres').innerHTML = '';
+    $('#wx-q').value = '';
+    toast('Ort gesetzt: ' + r.name);
+    await refreshWeatherUi(true);
+  },
+  wxRefresh: async () => { await refreshWeatherUi(true); toast(wxs.error ? 'Das Wetter konnte nicht geladen werden.' : 'Wetter aktualisiert'); },
+  wxPreview: (el) => {
+    wxs.preview = el.dataset.v || '';
+    document.querySelectorAll('[data-act="wxPreview"]').forEach((b) => b.classList.toggle('on', (b.dataset.v || '') === wxs.preview));
+    updateWeatherKind();
+  },
   discSearch: () => discSearch(1),
   discPage: (el) => discSearch((disc.meta ? disc.meta.page : 1) + Number(el.dataset.d)),
   discCat: (el) => {
@@ -1774,6 +1817,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'disc-q') { e.preventDefault(); discSearch(1); return; }
+  if (e.key === 'Enter' && e.target.id === 'wx-q') { e.preventDefault(); ACTIONS.geoSearch(); return; }
   if (e.key === 'Enter' && e.target.id === 'admq') { e.preventDefault(); ACTIONS.admSearch(); return; }
   if (e.key === 'Enter' && /^pw-/.test(e.target.id || '')) { e.preventDefault(); ACTIONS.pwSubmit(); return; }
   if (e.key === 'Enter' && /^mc-/.test(e.target.id || '')) { e.preventDefault(); ACTIONS.mcSubmit(); return; }
@@ -1784,6 +1828,73 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Glas-Effekt und bewegter Hintergrund lassen sich abschalten (hilft auf schwachen PCs)
+// ----------------------------------------------------------------- Wetter in der Oberfläche
+const wxs = { preview: '', timer: 0, interval: 0, error: '', results: [], fx: null };
+const WX_SVG = {
+  clear: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  night: '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>',
+  cloud: '<path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 18z"/>',
+  fog: '<path d="M4 9h16M3 13h14M6 17h14"/>',
+  rain: '<path d="M7 14a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 14z"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/>',
+  snow: '<path d="M7 13a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 13z"/><path d="M8 17h.01M12 19h.01M16 17h.01M10 21h.01M14 21h.01"/>',
+  storm: '<path d="M7 13a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 13z"/><path d="M12 13l-2.5 4h3L11 21"/>'
+};
+const wxIconKey = (k) => (k.type === 'clear' ? (k.day ? 'clear' : 'night') : k.type);
+const fmtTemp = (c) => (S.settings.ui.weather.unit === 'f' ? Math.round(c * 9 / 5 + 32) + ' °F' : Math.round(c) + ' °C');
+function placeName() {
+  const L = S.settings.location;
+  const c = L.city !== 'custom' ? CITIES.find((x) => x[0] === L.city) : null;
+  return c ? c[1] : (L.name || `${Number(L.lat).toFixed(2)}, ${Number(L.lon).toFixed(2)}`);
+}
+function weatherKindNow() {
+  if (wxs.preview) return WeatherFx.PREVIEWS[wxs.preview];
+  return S.weather ? WeatherFx.kind(S.weather.code, S.weather.isDay) : null;
+}
+function weatherChipHtml() {
+  if (!S.weather) return '';
+  const k = WeatherFx.kind(S.weather.code, S.weather.isDay);
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WX_SVG[wxIconKey(k)]}</svg><div><b>${esc(fmtTemp(S.weather.temp))}</b><span>${esc(S.weather.text)}</span></div><small>${esc(placeName())}</small>`;
+}
+function weatherNowText() {
+  if (wxs.error) return 'Wetter konnte nicht geladen werden: ' + wxs.error;
+  return S.weather ? `${fmtTemp(S.weather.temp)} · ${S.weather.text}` : 'Noch nicht geladen';
+}
+function renderWeatherBits() {
+  const chip = $('#wxchip');
+  if (chip) { const h = weatherChipHtml(); chip.innerHTML = h; chip.hidden = !h; }
+  const now = $('#wxnow'); if (now) now.textContent = weatherNowText();
+  const place = $('#wxplace'); if (place) place.textContent = placeName();
+}
+function updateWeatherKind() { if (wxs.fx) wxs.fx.set(weatherKindNow()); }
+async function refreshWeatherUi(force) {
+  const r = await window.wm.weatherGet(!!force);
+  if (r && r.ok) { S.weather = r.weather; wxs.error = ''; } else wxs.error = (r && r.error) || 'Unbekannter Fehler';
+  updateWeatherKind();
+  renderWeatherBits();
+}
+function scheduleWeather(cfg) {
+  const mins = [10, 30, 60, 120].includes(Number(cfg.interval)) ? Number(cfg.interval) : 30;
+  if (cfg.effects === false) { clearInterval(wxs.timer); wxs.timer = 0; wxs.interval = 0; return; }
+  if (wxs.timer && wxs.interval === mins) return;
+  clearInterval(wxs.timer);
+  wxs.interval = mins;
+  wxs.timer = setInterval(() => refreshWeatherUi(false), mins * 60000);
+  refreshWeatherUi(false);
+}
+function applyWeather() {
+  const cfg = (S && S.settings && S.settings.ui && S.settings.ui.weather) || {};
+  document.body.classList.toggle('nowx', cfg.effects === false);
+  if (wxs.fx) { wxs.fx.setEnabled(cfg.effects !== false); updateWeatherKind(); }
+  scheduleWeather(cfg);
+  renderWeatherBits();
+}
+function initWeather() {
+  const c = $('#wx');
+  if (!c || typeof WeatherFx === 'undefined' || !c.getContext) return;
+  try { wxs.fx = WeatherFx.create(c); } catch (e) { wxs.fx = null; }
+  applyWeather();
+}
+
 function applyLang() {
   const l = (S && S.settings && S.settings.lang) === 'en' ? 'en' : 'de';
   if (I18N.lang() !== l) I18N.setLang(l);
@@ -1794,6 +1905,7 @@ function applyUiFlags() {
   document.body.classList.toggle('noblur', ui.blur === false);
   document.body.classList.toggle('nomotion', ui.motion === false);
   applyLang();
+  applyWeather();
 }
 
 function onField(e) {
@@ -1909,6 +2021,7 @@ function onEvent(ev) {
   if (keep) S.settings = keep;
   applyFonts();
   applyUiFlags();
+  if (ev.reason === 'weather') { updateWeatherKind(); renderWeatherBits(); return; }
   if (ev.reason === 'thumb') { patchThumb(ev.id); return; }
   if (ev.reason === 'auth') {
     const key = [S.auth.status, S.auth.allowed, S.auth.admin, S.auth.user && S.auth.user.id].join('|');
@@ -1926,6 +2039,7 @@ function onEvent(ev) {
   applyLang();
   window.wm.on(onEvent);
   applyFonts();
+  initWeather();
   applyUiFlags();
   renderChrome();
   renderPage();
