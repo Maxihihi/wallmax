@@ -11,7 +11,7 @@ const run = (args, options = {}) => {
     encoding: options.inherit ? undefined : 'utf8',
     stdio: options.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe']
   });
-  return options.inherit ? '' : String(result).trim();
+  return options.inherit ? '' : String(result).trimEnd();
 };
 const fail = (message) => { console.error(`Release abgebrochen: ${message}`); process.exit(1); };
 const readHeadJson = (file) => JSON.parse(run(['show', `HEAD:${file}`]));
