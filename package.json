@@ -1,16 +1,14 @@
 {
   "name": "wallmax",
   "productName": "Wallmax",
-  "version": "1.6.0",
+  "version": "1.6.2",
   "description": "Wallmax - Live-Wallpaper für Windows",
   "main": "src/main/main.js",
   "author": "Maxihihi",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
-    "start": "electron .",
-    "build": "electron-builder",
-    "release": "dotenv -- electron-builder --publish always"
+    "start": "electron ."
   },
   "dependencies": {
     "discord-rpc": "^4.0.1",

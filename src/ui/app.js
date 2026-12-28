@@ -42,6 +42,8 @@ const ICON = {
 };
 const TYPE_LABEL = { image: 'Bild', gif: 'GIF', video: 'Video', audio: 'Audio', html: 'HTML' };
 const TYPE_ICON = { image: 'image', gif: 'image', video: 'video', audio: 'audio', html: 'html' };
+const TIER_LABEL = { free: 'Free', go: 'Go', go_plus: 'Go Plus', ultimate: 'Ultimate' };
+const capText = (n) => n < 0 ? 'unbegrenzt' : String(n);
 const BUILTIN_FONTS = ['Segoe UI', 'Bahnschrift', 'Cascadia Mono', 'Consolas', 'Arial Black', 'Impact', 'Georgia', 'Trebuchet MS', 'Verdana', 'Courier New', 'Times New Roman'];
 
 // ---------------------------------------------------------------- Helfer
@@ -148,7 +150,8 @@ function pageLibrary() {
       </div>`;
     }).join('')}</div>`;
   }
-  return `<h1>Bibliothek</h1><p class="sub">${S.library.length} Wallpaper. Klick auf ein Wallpaper, um es zu aktivieren. Mit dem Pfeil-Symbol exportierst du es als <code>.wallmax</code>-Datei, solche Dateien kannst du über „Hinzufügen“ oder per Drag &amp; Drop importieren.</p>
+  const wallpaperLimit = S.entitlements && S.entitlements.limits ? S.entitlements.limits.wallpapers : 10;
+  return `<h1>Bibliothek</h1><p class="sub">${S.library.length} von ${capText(wallpaperLimit)} Wallpapern in deiner Bibliothek · ${esc(TIER_LABEL[S.entitlements && S.entitlements.tier] || 'Free')}. Klick auf ein Wallpaper, um es zu aktivieren. Mit dem Pfeil-Symbol exportierst du es als <code>.wallmax</code>-Datei, solche Dateien kannst du über „Hinzufügen“ oder per Drag &amp; Drop importieren.</p>
   <div class="toolbar">
     <button class="btn primary" data-act="add">Hinzufügen</button>
     <div class="chips">${filters.map(([v, t]) => `<button class="chip${filter === v ? ' on' : ''}" data-act="filter" data-v="${v}">${t}</button>`).join('')}</div>
@@ -401,7 +404,9 @@ function pageDiscover() {
         <div class="meta"><span class="name">${esc(i.res)}</span><span class="type">${esc(CAT_LABEL[i.category] || '')}</span></div>
       </div>`).join('')}</div>${pager}`;
   }
-  return `<h1>Entdecken</h1><p class="sub">Wallpaper von Wallhaven, nur jugendfreie Inhalte.</p>
+  const ent = S.entitlements || { limits: { wallhavenPerDay: 5 }, wallhavenUsed: 0 };
+  const whLimit = ent.limits ? ent.limits.wallhavenPerDay : 5;
+  return `<h1>Entdecken</h1><p class="sub">Wallpaper von Wallhaven, nur jugendfreie Inhalte. Heute heruntergeladen (Rücksetzung um 00:00 UTC): ${whLimit < 0 ? `${ent.wallhavenUsed || 0} · unbegrenzt` : `${ent.wallhavenUsed || 0} von ${whLimit}`}.</p>
   <div class="toolbar">
     <input type="search" id="disc-q" data-disc="q" placeholder="Wallpaper suchen" value="${esc(disc.q)}" style="width:260px" spellcheck="false">
     <button class="btn primary" data-act="discSearch">Suchen</button>
@@ -443,6 +448,7 @@ async function whDownload(id, apply) {
   const r = await window.wm.whDownload(id, apply);
   whBusy.delete(id);
   toast(r.ok ? r.message : (r.code === 'rate' ? 'Zu viele Anfragen, warte kurz.' : r.message));
+  if (r.ok) renderPage();
   return r.ok;
 }
 
@@ -1110,6 +1116,9 @@ function wxResultsHtml() {
 function pageHome() {
   const h = S.home;
   const a = S.auth;
+  const current = S.library.find((i) => i.id === S.current.default);
+  const preview = current && (current.thumb || ((current.type === 'image' || current.type === 'gif') ? current.url : ''));
+  const profile = (S.profiles && S.profiles.list || []).find((x) => x.id === (S.profiles && S.profiles.active));
   const invite = (h && h.settings && h.settings.discordInvite) || (S.appConfig && S.appConfig.discordInvite) || '';
   const info = (h && h.settings && h.settings.appInfo) || 'Wallmax zeigt Videos, Bilder, GIFs und eigene Seiten als Live-Wallpaper hinter deinen Desktop-Symbolen. Dazu gibt es Widgets, Mauszeiger-Effekte und vieles mehr.';
   const anns = h && h.announcements ? h.announcements : [];
@@ -1119,7 +1128,18 @@ function pageHome() {
   const annHtml = anns.length
     ? anns.map((x) => `<div class="annc"><h3>${esc(x.title)}</h3>${x.body ? `<p>${esc(x.body)}</p>` : ''}<div class="meta2"><span>${esc(x.author || 'Team')} · ${esc(fmtDate(x.createdAt))}</span></div></div>`).join('')
     : '<div class="empty"><b>Keine Ankündigungen</b>Sobald es Neuigkeiten gibt, stehen sie hier.</div>';
-  return `<h1>Startseite</h1><p class="sub">${a.user ? 'Schön, dass du da bist, ' + esc(nameOf(a.user)) + '.' : 'Willkommen bei Wallmax.'}${a.status === 'offline' ? ' Gerade ohne Verbindung zum Server, es werden die letzten bekannten Daten gezeigt.' : ''}</p>
+  return `<div class="homehead"><div><div class="eyebrow">DEIN DESKTOP · DEIN STYLE</div><h1>Startseite</h1><p class="sub">${a.user ? 'Schön, dass du da bist, ' + esc(nameOf(a.user)) + '.' : 'Willkommen bei Wallmax.'}${a.status === 'offline' ? ' Gerade ohne Verbindung zum Server, es werden die letzten bekannten Daten gezeigt.' : ''}</p></div><button class="btn primary" data-act="add"><span class="add-mark">+</span><span>Wallpaper hinzufügen</span></button></div>
+  <section class="homehero" aria-label="Aktuelles Wallpaper">
+    ${preview ? `<img class="homehero-bg" src="${esc(preview)}" alt="">` : '<div class="homehero-empty">' + ICON.image + '</div>'}
+    <div class="homehero-shade"></div><div class="homehero-content"><span class="hero-tag">${current ? 'JETZT AKTIV' : 'LOS GEHT’S'}</span>
+      <h2>${esc(current ? current.name : 'Mach deinen Desktop zu deinem.')}</h2>
+      <p>${current ? `${TYPE_LABEL[current.type] || 'Wallpaper'} · ${S.paused ? 'Pausiert' : 'Wird angezeigt'}` : 'Füge ein Wallpaper hinzu oder entdecke neue Motive.'}</p>
+      <div class="hero-actions"><button class="btn primary" data-act="nav" data-page="${current ? 'library' : 'discover'}">${current ? 'Bibliothek öffnen' : 'Wallpapers entdecken'}</button>${current ? `<button class="btn hero-quiet" data-act="pause">${S.paused ? 'Fortsetzen' : 'Pausieren'}</button>` : ''}</div>
+    </div>
+  </section>
+  <div class="home-stats"><button class="stat" data-act="nav" data-page="library"><span class="stat-icon">${ICON.grid}</span><span><b>${S.library.length}</b><small>Wallpaper in Bibliothek</small></span>${ICON.link}</button>
+    <button class="stat" data-act="nav" data-page="profiles"><span class="stat-icon">${ICON.profile}</span><span><b>${esc(profile && profile.name || 'Standard')}</b><small>Aktives Profil</small></span>${ICON.link}</button>
+    <button class="stat" data-act="nav" data-page="auto"><span class="stat-icon">${ICON.auto}</span><span><b>${S.settings.schedule && S.settings.schedule.enabled ? 'Automatik an' : 'Automatik aus'}</b><small>Wallpaper-Zeitplan</small></span>${ICON.link}</button></div>
   <div class="homegrid"><div>
     <div id="wxchip" class="wxchip"${S.weather ? '' : ' hidden'}>${weatherChipHtml()}</div>
     <div class="panel pad"><b>Über Wallmax</b><p class="infotext">${esc(info)}</p>
@@ -1149,6 +1169,7 @@ function pageAccount() {
     ? sessions.map((s) => `<div class="dev"><div><b>${esc(s.device || 'Unbekanntes Gerät')}</b>${s.current ? '<span class="tag">Dieses Gerät</span>' : ''}<small>${esc(s.os || '')}${s.appVersion ? ' · Wallmax ' + esc(s.appVersion) : ''} · zuletzt aktiv ${esc(ago(s.lastSeen))}</small></div>${s.current ? '' : `<button class="btn small" data-act="accRevoke" data-id="${esc(s.id)}">Abmelden</button>`}</div>`).join('')
     : `<div class="dev"><small>${esc(acc.error || 'Geräte werden geladen ...')}</small></div>`;
   return `<h1>Mein Account</h1><p class="sub">Dein Konto in Wallmax.</p>
+  <h2>Dein Open-Beta-Abo</h2><div class="panel pad subscription-summary"><b>${esc(TIER_LABEL[a.user.tier] || 'Free')}</b><span>Deine Wallmax-Limits gelten auf diesem Konto.</span></div>
   <div class="panel"><div class="accrow">${avatarHtml(a.user, 'big')}<div class="who"><b>${esc(nameOf(a.user))}</b><span>@${esc(a.user.username)}</span><br><span>${a.user.provider === 'password' ? 'Konto-ID' : 'Discord-ID'} ${esc(a.user.id)}</span></div>
     <button class="btn small" data-act="accCopy" style="margin-left:auto">ID kopieren</button></div></div>
   <h2>Profil</h2><div class="panel pad">
@@ -1170,7 +1191,7 @@ function pageAccount() {
     <div class="row"><div class="lbl">Konto und Daten löschen<div class="hint">Löscht alles, was zu deinem Konto auf dem Server gespeichert ist, und meldet alle Geräte ab.</div></div><button class="btn danger" data-act="accDelete">Löschen</button></div></div>`;
 }
 
-const adm = { q: '', users: [], total: 0, settings: null, error: '', stale: false };
+const adm = { q: '', users: [], total: 0, settings: null, error: '', stale: false, subUser: '' };
 async function loadAdmin(append) {
   adm.stale = false;
   if (!S.auth.admin) return;
@@ -1179,7 +1200,7 @@ async function loadAdmin(append) {
     window.wm.api('GET', `/api/admin/users?limit=50&offset=${offset}&q=${encodeURIComponent(adm.q)}`),
     window.wm.api('GET', '/api/admin/settings')
   ]);
-  if (u.status === 200) { adm.users = append ? adm.users.concat(u.json.users) : u.json.users; adm.total = u.json.total; adm.error = ''; } else adm.error = apiMsg(u);
+  if (u.status === 200) { adm.users = append ? adm.users.concat(u.json.users) : u.json.users; adm.total = u.json.total; adm.error = ''; if (!adm.users.some((x) => x.id === adm.subUser)) adm.subUser = (adm.users[0] && adm.users[0].id) || ''; } else adm.error = apiMsg(u);
   if (st.status === 200) adm.settings = st.json;
   if (page === 'admin') renderPage();
 }
@@ -1188,8 +1209,9 @@ function pageAdmin() {
   if (!S.auth.admin) return '<h1>Verwaltung</h1><p class="sub">Dafür fehlt dir die Berechtigung.</p>';
   const anns = (S.home && S.home.announcements) || [];
   const st = adm.settings;
+  const subUser = adm.users.find((u) => u.id === adm.subUser) || adm.users[0];
   const users = adm.users.map((u) => `<div class="urow">${avatarHtml(u, 'sm')}<div style="min-width:0"><b>${esc(nameOf(u))}</b> <span class="dot${u.online ? ' on' : ''}" title="${u.online ? 'Online' : 'Offline'}"></span>
-      <small>${u.provider === 'password' ? 'Passwort · @' + esc(u.username) : 'Discord'} · ${esc(u.id)} · ${u.devices} Gerät${u.devices === 1 ? '' : 'e'} · zuletzt ${esc(ago(u.lastSeen))}${u.hidden ? ' · versteckt' : ''}</small>${u.banned ? `<small class="banned">Gesperrt: ${esc(u.banReason || 'ohne Grund')}</small>` : ''}</div>
+      <small>${u.provider === 'password' ? 'Passwort · @' + esc(u.username) : 'Discord'} · ${esc(u.id)} · ${u.devices} Gerät${u.devices === 1 ? '' : 'e'} · ${esc(TIER_LABEL[u.tier] || 'Free')} · zuletzt ${esc(ago(u.lastSeen))}${u.hidden ? ' · versteckt' : ''}</small>${u.banned ? `<small class="banned">Gesperrt: ${esc(u.banReason || 'ohne Grund')}</small>` : ''}</div>
       ${u.banned ? `<button class="btn small" data-act="admUnban" data-id="${esc(u.id)}">Entsperren</button>` : `<button class="btn small danger" data-act="admBan" data-id="${esc(u.id)}" data-name="${esc(nameOf(u))}">Sperren</button>`}${u.provider === 'password' ? `<button class="btn small" data-act="admReset" data-id="${esc(u.id)}" data-name="${esc(nameOf(u))}">Passwort</button>` : '<span></span>'}</div>`).join('');
   return `<h1>Verwaltung</h1><p class="sub">Ankündigungen, Nutzer und Einstellungen von Wallmax.${adm.error ? ' <span style="color:#ff8a3d">' + esc(adm.error) + '</span>' : ''}</p>
   <h2>Ankündigung veröffentlichen</h2><div class="panel"><div class="annform">
@@ -1200,6 +1222,8 @@ function pageAdmin() {
   <h2>Nutzer (${adm.total})</h2><div class="panel"><div class="row"><input type="search" id="admq" placeholder="Name oder Discord-ID suchen" value="${esc(adm.q)}" style="width:280px"><button class="btn" data-act="admSearch">Suchen</button></div>
     ${users || '<div class="dev"><small>Keine Nutzer gefunden.</small></div>'}
     ${adm.users.length < adm.total ? '<div class="row"><button class="btn" data-act="admMore">Mehr laden</button></div>' : ''}</div>
+  <h2>Abos · Open Beta</h2><div class="panel"><div class="row"><div class="lbl">Nutzer auswählen<div class="hint">Nutzer über die Suche oben finden. Die Zuteilung wird direkt im Worker-Konto gespeichert.</div></div><select id="admsubuser"${adm.users.length ? '' : ' disabled'}>${adm.users.map((u) => `<option value="${esc(u.id)}" data-tier="${esc(u.tier || 'free')}"${u.id === (subUser && subUser.id) ? ' selected' : ''}>${esc(nameOf(u))} · ${esc(u.id)} · ${esc(TIER_LABEL[u.tier] || 'Free')}</option>`).join('')}</select></div>
+    <div class="row"><div class="lbl">Stufe vergeben</div><select id="admsubtier"><option value="free"${!subUser || subUser.tier === 'free' ? ' selected' : ''}>Free</option><option value="go"${subUser && subUser.tier === 'go' ? ' selected' : ''}>Go</option><option value="go_plus"${subUser && subUser.tier === 'go_plus' ? ' selected' : ''}>Go Plus</option><option value="ultimate"${subUser && subUser.tier === 'ultimate' ? ' selected' : ''}>Ultimate</option></select><button class="btn primary" data-act="admSaveSubscription"${adm.users.length ? '' : ' disabled'}>Speichern</button></div></div>
   <h2>Einstellungen</h2><div class="panel">
     ${st ? `<div class="row"><div class="lbl">Discord-Einladungslink</div><input type="text" class="wide" id="admsinvite" value="${esc(st.discordInvite)}" placeholder="https://..."></div>
     <div class="row"><div class="lbl">Info-Text der Startseite</div><textarea id="admsinfo" rows="3" maxlength="1500">${esc(st.appInfo)}</textarea></div>
@@ -1210,12 +1234,13 @@ function pageAdmin() {
 
 // --------------------------------------------- Profile (lokal)
 const PROF_ERR = {
-  name_taken: 'Dieser Name ist schon vergeben.', name_required: 'Bitte gib einen Namen ein.', too_many: 'Du kannst höchstens 20 Profile anlegen.',
+  name_taken: 'Dieser Name ist schon vergeben.', name_required: 'Bitte gib einen Namen ein.', too_many: 'Dein Profil-Limit für diese Abo-Stufe ist erreicht.',
   cannot_delete_default: 'Das Standard-Profil lässt sich nicht löschen.', not_found: 'Dieses Profil gibt es nicht mehr.'
 };
 
 function pageProfiles() {
   const p = S.profiles || { active: 'default', list: [] };
+  const profileLimit = S.entitlements && S.entitlements.limits ? S.entitlements.limits.profiles : 5;
   const cards = p.list.map((x) => {
     const act = x.id === p.active;
     return `<div class="profcard${act ? ' on' : ''}"><div class="pfhead"><b>${esc(x.name || 'Standard')}</b>${act ? '<span class="tag">Aktiv</span>' : ''}</div>
@@ -1224,8 +1249,8 @@ function pageProfiles() {
         <button class="btn small" data-act="profRename" data-id="${esc(x.id)}" data-name="${esc(x.name || 'Standard')}">Umbenennen</button>
         ${x.id === 'default' ? '' : `<button class="btn small danger" data-act="profDelete" data-id="${esc(x.id)}" data-name="${esc(x.name)}">Löschen</button>`}</div></div>`;
   }).join('');
-  return `<h1>Profile</h1><p class="sub">Ein Profil merkt sich alle Einstellungen und das aktive Wallpaper. Wechsle zum Beispiel zwischen „Arbeit“, „Zocken“ und „Entspannen“.</p>
-  <div class="pfactions"><button class="btn primary" data-act="profCreate">Profil erstellen</button></div>
+  return `<h1>Profile</h1><p class="sub">${p.list.length} von ${capText(profileLimit)} Profilen · ${esc(TIER_LABEL[S.entitlements && S.entitlements.tier] || 'Free')}. Ein Profil merkt sich alle Einstellungen und das aktive Wallpaper. Wechsle zum Beispiel zwischen „Arbeit“, „Zocken“ und „Entspannen“.</p>
+  <div class="pfactions"><button class="btn primary" data-act="profCreate"${profileLimit >= 0 && p.list.length >= profileLimit ? ' disabled' : ''}>Profil erstellen</button></div>
   <div class="profgrid">${cards}</div>
   <div class="note"><p>Im Profil gespeichert: Wallpaper, Filter, Effekte, Uhr, Widgets, Wetter-Ort, Slideshow, Zeitplan, Tag/Nacht, Tastenkürzel, Discord-Anzeige, Cursor und alle weiteren Einstellungen. Nicht im Profil: Autostart, eigene Schriften und deine Bibliothek. Alles bleibt auf deinem PC.</p></div>`;
 }
@@ -1595,6 +1620,14 @@ const ACTIONS = {
     toast(r.status === 200 ? 'Sperre aufgehoben' : apiMsg(r));
     loadAdmin(false);
   },
+  admSaveSubscription: async () => {
+    const userId = $('#admsubuser') && $('#admsubuser').value;
+    const tier = $('#admsubtier') && $('#admsubtier').value;
+    if (!userId || !tier) return toast('Bitte zuerst einen Nutzer auswählen.');
+    const r = await window.wm.api('POST', '/api/admin/subscription', { id: userId, tier });
+    if (r.status === 200) { toast(`Abo auf ${TIER_LABEL[tier]} gesetzt`); adm.subUser = userId; await window.wm.authRefresh(); await loadAdmin(false); }
+    else toast(apiMsg(r));
+  },
   admSaveSettings: async () => {
     const r = await window.wm.api('PUT', '/api/admin/settings', { discordInvite: $('#admsinvite').value.trim(), appInfo: $('#admsinfo').value });
     if (r.status === 200) { adm.settings = r.json; toast('Gespeichert'); await window.wm.authRefresh(); } else toast(apiMsg(r));
@@ -1803,9 +1836,10 @@ const ACTIONS = {
 };
 
 function toastAdded(r) {
+  if (r.limitReached && !r.added) return toast(`Bibliothekslimit erreicht (${r.limit}). Mit einem höheren Beta-Abo kannst du mehr Wallpaper hinzufügen.`);
   if (r.error) return toast('Fehler: ' + r.error);
   if (r.errors && r.errors.length && !r.added) return toast('Fehler: ' + r.errors[0]);
-  if (r.added) toast(`${r.added} hinzugefügt${r.skipped ? `, ${r.skipped} übersprungen` : ''}${r.errors && r.errors.length ? `, ${r.errors.length} fehlgeschlagen` : ''}`);
+  if (r.added) toast(`${r.added} hinzugefügt${r.skipped ? `, ${r.skipped} übersprungen` : ''}${r.limitReached ? ` · Limit ${r.limit} erreicht` : ''}${r.errors && r.errors.length ? `, ${r.errors.length} fehlgeschlagen` : ''}`);
   else toast('Nichts hinzugefügt. Dateityp nicht unterstützt oder schon vorhanden.');
 }
 
@@ -2005,6 +2039,12 @@ function onField(e) {
 }
 document.addEventListener('input', onField);
 document.addEventListener('change', onField);
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'admsubuser') return;
+  const tier = e.target.selectedOptions[0] && e.target.selectedOptions[0].dataset.tier;
+  if (tier && $('#admsubtier')) $('#admsubtier').value = tier;
+  adm.subUser = e.target.value;
+});
 
 // Drag & Drop (die Dateipfade liest das Preload-Skript)
 let dragDepth = 0;

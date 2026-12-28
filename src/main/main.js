@@ -16,6 +16,9 @@ const config = require('./config');
 const container = require('./container');
 const wallhaven = require('./wallhaven');
 const wh = wallhaven.createClient();
+const PLAN_LIMITS = { free: { wallpapers: 10, wallhavenPerDay: 5, profiles: 5 }, go: { wallpapers: 20, wallhavenPerDay: 15, profiles: 15 }, go_plus: { wallpapers: 50, wallhavenPerDay: 40, profiles: 30 }, ultimate: { wallpapers: -1, wallhavenPerDay: -1, profiles: -1 } };
+const planTier = () => auth && auth.state.user && PLAN_LIMITS[auth.state.user.tier] ? auth.state.user.tier : 'free';
+const planLimits = () => PLAN_LIMITS[planTier()];
 const sunlib = require('./sun');
 const looklib = require('./look');
 const sources = require('./sources');
@@ -1033,6 +1036,9 @@ function uiState() {
   const primary = screen.getPrimaryDisplay().id;
   const reasonList = [...reasons];
   if (gameActive && S().gameMode === 'pause') reasonList.push('game');
+  const tier = planTier();
+  const today = new Date().toISOString().slice(0, 10);
+  const localWh = data.meta && data.meta.wallhavenDownloads;
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -1070,6 +1076,7 @@ function uiState() {
       enabled: auth.enabled, status: auth.state.status, allowed: auth.allowed(), user: auth.state.user,
       admin: auth.isAdmin(), hidden: auth.state.hidden, reason: auth.state.reason, error: auth.state.error, methods: auth.state.methods
     } : { enabled: false, status: 'disabled', allowed: true, user: null, admin: false, hidden: false, reason: '', error: '', methods: null },
+    entitlements: auth && auth.state.home && auth.state.home.entitlements || { tier, limits: planLimits(), wallhavenUsed: localWh && localWh.day === today ? localWh.count : 0 },
     home: auth ? auth.state.home : null,
     appConfig: { legalContact: config.legalContact, discordInvite: config.DISCORD_INVITE, version: app.getVersion() },
     profiles: profileList(),
@@ -1144,9 +1151,12 @@ async function importWallmax(file) {
 async function addFiles(paths) {
   let added = 0;
   let skipped = 0;
+  let limitReached = false;
   const errors = [];
+  const wallpaperLimit = planLimits().wallpapers;
   for (const p of paths) {
     try {
+      if (wallpaperLimit >= 0 && data.library.length >= wallpaperLimit) { skipped++; limitReached = true; continue; }
       if (path.extname(p).toLowerCase() === '.wallmax') {
         const r = await importWallmax(p);
         if (r) added++; else skipped++;
@@ -1167,7 +1177,7 @@ async function addFiles(paths) {
   store.save();
   rebuildTray();
   broadcast('library');
-  return { added, skipped, errors };
+  return { added, skipped, errors, limitReached, limit: wallpaperLimit, tier: planTier() };
 }
 
 const currentLook = () => {
@@ -1374,6 +1384,13 @@ function registerIpc() {
         if (apply) applyWallpaper(have.id);
         return { ok: true, message: apply ? 'Wallpaper gesetzt.' : 'Das Bild ist schon in deiner Bibliothek.' };
       }
+      const wallpaperLimit = planLimits().wallpapers;
+      if (wallpaperLimit >= 0 && data.library.length >= wallpaperLimit) return { ok: false, code: 'library_limit', message: `Deine Bibliothek ist voll (${wallpaperLimit} Wallpaper).` };
+      const localDay = new Date().toISOString().slice(0, 10);
+      const localQuota = data.meta && data.meta.wallhavenDownloads;
+      if ((!auth || !auth.enabled) && planLimits().wallhavenPerDay >= 0 && localQuota && localQuota.day === localDay && localQuota.count >= planLimits().wallhavenPerDay) {
+        return { ok: false, code: 'quota', message: `Tageslimit erreicht (${localQuota.count}/${planLimits().wallhavenPerDay}).` };
+      }
       const item = await wh.resolve(id);
       const ext = ['.jpg', '.jpeg', '.png', '.webp'].find((x) => item.path.toLowerCase().endsWith(x)) || '.jpg';
       const lid = crypto.randomUUID();
@@ -1386,11 +1403,25 @@ function registerIpc() {
         fs.rmSync(dir, { recursive: true, force: true });
         throw e;
       }
+      if (auth && auth.enabled) {
+        const quota = await auth.apiCall('POST', '/api/wallhaven/download', { wallhavenId: id });
+        if (quota.status !== 200) {
+          fs.rmSync(dir, { recursive: true, force: true });
+          return { ok: false, code: quota.json && quota.json.error === 'wallhaven_daily_limit' ? 'quota' : 'account', message: quota.json && quota.json.error === 'wallhaven_daily_limit' ? `Tageslimit erreicht (${quota.json.used}/${quota.json.limit}).` : 'Das Wallhaven-Limit konnte nicht geprüft werden. Bitte Verbindung prüfen und erneut versuchen.' };
+        }
+        if (auth.state.home) auth.state.home.entitlements = quota.json;
+      } else if (planLimits().wallhavenPerDay >= 0) {
+        data.meta = data.meta || {};
+        const q = data.meta.wallhavenDownloads && data.meta.wallhavenDownloads.day === localDay ? data.meta.wallhavenDownloads : { day: localDay, count: 0 };
+        q.count++;
+        data.meta.wallhavenDownloads = q;
+      }
       data.library.push({
         id: lid, name: 'Wallhaven ' + item.id, type: 'image', path: dest, fav: false, thumb: null,
         addedAt: Date.now(), source: { site: 'wallhaven', id: item.id, url: item.url }
       });
       store.save();
+      broadcast('entitlements');
       rebuildTray();
       broadcast('library');
       log('Von Wallhaven geladen:', item.id);
@@ -1485,7 +1516,7 @@ function registerIpc() {
     };
   });
   h('prof:create', (name, mode) => {
-    const r = profiles.create(data, name, mode === 'empty' ? 'empty' : 'copy', store.DEFAULTS);
+    const r = profiles.create(data, name, mode === 'empty' ? 'empty' : 'copy', store.DEFAULTS, undefined, planLimits().profiles);
     if (r.ok) { store.save(); broadcast('profile'); }
     return r;
   });

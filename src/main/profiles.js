@@ -5,7 +5,7 @@ const crypto = require('crypto');
 
 // Diese Dinge gehören zum Computer, nicht zum Profil
 const EXCLUDE = ['autostart', 'startHidden', 'fonts'];
-const MAX_PROFILES = 20;
+const MAX_PROFILES = 10000;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 function ensure(data) {
@@ -41,12 +41,13 @@ function applySnap(data, snap, defaults, deepMerge) {
   if (!data.current.monitors || typeof data.current.monitors !== 'object') data.current.monitors = {};
 }
 
-function create(data, name, mode, defaults, genId) {
+function create(data, name, mode, defaults, genId, maxProfiles = 20) {
   const p = ensure(data);
   const n = cleanName(name);
   if (!n) return { ok: false, error: 'name_required' };
   if (taken(p, n)) return { ok: false, error: 'name_taken' };
-  if (Object.keys(p.list).length >= MAX_PROFILES) return { ok: false, error: 'too_many' };
+  const limit = maxProfiles < 0 ? Infinity : Math.min(MAX_PROFILES, maxProfiles);
+  if (Object.keys(p.list).length >= limit) return { ok: false, error: 'too_many', limit };
   const id = 'p' + (genId ? genId() : crypto.randomBytes(5).toString('hex'));
   let snap;
   if (mode === 'empty') {

@@ -85,7 +85,7 @@ function createAuth(opts) {
       state.user = j.user;
       state.admin = !!j.admin;
       persist();
-      set({ status: j.user && j.user.mustChange ? 'mustchange' : 'ok', hidden: !!j.hidden, reason: '', error: '', home: { announcements: j.announcements, online: j.online, onlineCount: j.onlineCount, settings: j.settings, serverTime: j.serverTime } });
+      set({ status: j.user && j.user.mustChange ? 'mustchange' : 'ok', hidden: !!j.hidden, reason: '', error: '', home: { announcements: j.announcements, online: j.online, onlineCount: j.onlineCount, settings: j.settings, serverTime: j.serverTime, entitlements: j.entitlements || null } });
     } else if (r.status === 403 && r.json.error === 'banned') {
       clearSession({ status: 'banned', reason: r.json.reason || '' });
     } else if (r.status === 401) {
