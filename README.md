@@ -12,10 +12,10 @@ npm start
 Installer werden auf einem Windows-Runner von GitHub Actions gebaut, nicht lokal auf deinem PC.
 
 - Jeder Push auf `main` baut `wallmax-setup.exe`. Das Artifact findest du im Actions-Lauf und kannst es dort 30 Tage lang herunterladen.
-- Ein Tag wie `v1.6.2` baut und veröffentlicht einen GitHub Release samt Installer und Auto-Update-Dateien. Der Tag muss zur Version in `package.json` passen.
+- `npm run release` taggt und pusht die aktuelle Version aus `package.json`. GitHub Actions baut daraufhin den Installer und veröffentlicht den GitHub Release samt Auto-Update-Dateien.
 - Über **Actions → Wallmax Windows Build → Run workflow** kannst du jederzeit einen Installer als Artifact bauen, ohne einen Release zu veröffentlichen.
 
-Zum Veröffentlichen zuerst die Version in `package.json` erhöhen und den passenden Tag pushen. Die Action verwendet ihr `GITHUB_TOKEN`; ein lokales `.env` mit `GH_TOKEN` ist dafür nicht nötig.
+Vor `npm run release` muss der Stand sauber auf `main` liegen und die Version in `package.json` und `package-lock.json` erhöht sein. Der Befehl erstellt keinen zweiten Tag für dieselbe Version. Die Action verwendet ihr `GITHUB_TOKEN`; ein lokales `.env` mit `GH_TOKEN` ist dafür nicht nötig. Nach erfolgreichem Release kann Wallmax es über „Nach Updates suchen“ finden.
 
 ## Discord (fest eingebaut)
 In `src/main/config.js` stehen der Server-Link (`DISCORD_INVITE`) und die Application-ID (`DISCORD_CLIENT_ID`). Nutzer können beides nicht ändern. Solange die ID leer ist, bleibt der Discord-Status aus.
