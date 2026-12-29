@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
+const requestedBump = process.argv[2] || 'patch';
 const run = (args, options = {}) => {
   const result = execFileSync('git', args, {
     cwd: root,
@@ -14,14 +15,25 @@ const run = (args, options = {}) => {
   return options.inherit ? '' : String(result).trimEnd();
 };
 const fail = (message) => { console.error(`Release abgebrochen: ${message}`); process.exit(1); };
-const readHeadJson = (file) => JSON.parse(run(['show', `HEAD:${file}`]));
-const normalizePackage = (value) => ({ ...value, version: '__VERSION__' });
-const normalizeLock = (value) => ({ ...value, version: '__VERSION__', packages: { ...value.packages, '': { ...value.packages?.[''], version: '__VERSION__' } } });
+const parseVersion = (value) => {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(value);
+  if (!match) fail(`Ungültige Version „${value}“. Nutze z. B. 1.6.5 oder patch, minor, major.`);
+  return match.slice(1).map(Number);
+};
+const bumpVersion = (version, bump) => {
+  const [major, minor, patch] = parseVersion(version);
+  if (bump === 'patch') return `${major}.${minor}.${patch + 1}`;
+  if (bump === 'minor') return `${major}.${minor + 1}.0`;
+  if (bump === 'major') return `${major + 1}.0.0`;
+  parseVersion(bump);
+  return bump;
+};
 
 try {
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
-  if (!/^\d+\.\d+\.\d+$/.test(pkg.version)) fail('package.json braucht eine feste Version wie 1.6.2.');
+  const pkgPath = path.join(root, 'package.json');
+  const lockPath = path.join(root, 'package-lock.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
 
   const branch = run(['branch', '--show-current']);
   if (branch !== 'main') fail(`Du bist auf „${branch || 'detached HEAD'}“. Wechsle zuerst auf main.`);
@@ -29,41 +41,31 @@ try {
   if (!/^https:\/\/github\.com\/Maxihihi\/wallmax(?:\.git)?$/i.test(origin) && !/^git@github\.com:Maxihihi\/wallmax(?:\.git)?$/i.test(origin)) {
     fail(`origin zeigt auf ein anderes Repository: ${origin}`);
   }
-  const status = run(['status', '--porcelain=v1', '--untracked-files=all']);
-  const changedPaths = status ? status.split(/\r?\n/).map((line) => line.slice(3)) : [];
-  if (changedPaths.some((file) => !['package.json', 'package-lock.json'].includes(file))) {
-    fail('Es gibt weitere Änderungen. Committe und pushe diese zuerst; nur Versionsänderungen werden hier automatisch übernommen.');
-  }
 
   console.log('Prüfe, ob main aktuell ist ...');
   run(['fetch', 'origin', 'main', '--tags'], { inherit: true });
   if (run(['rev-parse', 'HEAD']) !== run(['rev-parse', 'origin/main'])) {
-    fail('Dein main stimmt nicht mit origin/main überein. Pushe oder synchronisiere zuerst.');
+    fail('Dein main stimmt nicht mit origin/main überein. Synchronisiere zuerst.');
   }
 
-  const tag = `v${pkg.version}`;
-  if (run(['tag', '--list', tag])) fail(`${tag} existiert bereits. Erhöhe zuerst die Version.`);
-
-  const headPackage = readHeadJson('package.json');
-  const headLock = readHeadJson('package-lock.json');
-  if (JSON.stringify(normalizePackage(pkg)) !== JSON.stringify(normalizePackage(headPackage))) {
-    fail('In package.json darf für diesen Befehl nur die Versionsnummer geändert werden.');
-  }
-  if (JSON.stringify(normalizeLock(lock)) !== JSON.stringify(normalizeLock(headLock))) {
-    fail('In package-lock.json darf für diesen Befehl nur die Versionsnummer geändert werden.');
+  const nextVersion = bumpVersion(pkg.version, requestedBump);
+  const tag = `v${nextVersion}`;
+  if (run(['tag', '--list', tag]) || run(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`])) {
+    fail(`${tag} existiert bereits. Erhöhe die Version erneut.`);
   }
 
-  lock.version = pkg.version;
-  lock.packages[''].version = pkg.version;
-  fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify(lock, null, 2) + '\n');
+  pkg.version = nextVersion;
+  lock.version = nextVersion;
+  lock.packages = lock.packages || {};
+  lock.packages[''] = { ...lock.packages[''], version: nextVersion };
+  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+  fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
 
-  if (changedPaths.length || pkg.version !== headPackage.version) {
-    console.log(`Übernehme Version ${pkg.version} in package.json und package-lock.json ...`);
-    run(['add', 'package.json', 'package-lock.json'], { inherit: true });
-    run(['commit', '-m', `Prepare Wallmax ${tag} release`], { inherit: true });
-    console.log('Pushe den Release-Commit auf main ...');
-    run(['push', 'origin', 'main'], { inherit: true });
-  }
+  console.log(`Committe alle Projektänderungen für Wallmax ${tag} ...`);
+  run(['add', '-A'], { inherit: true });
+  run(['commit', '-m', `Release Wallmax ${tag}`], { inherit: true });
+  console.log('Pushe den Release-Commit auf main ...');
+  run(['push', 'origin', 'main'], { inherit: true });
 
   console.log(`Erstelle Tag ${tag} ...`);
   run(['tag', '-a', tag, '-m', `Wallmax ${tag}`], { inherit: true });
@@ -75,8 +77,7 @@ try {
   }
 
   console.log(`Tag ${tag} wurde gepusht.`);
-  console.log('GitHub Actions baut jetzt den Windows-Installer und erstellt den GitHub Release.');
-  console.log('Nach dem erfolgreichen Release findet Wallmax ihn unter „Nach Updates suchen“.');
+  console.log('GitHub Actions baut den Windows-Installer und erstellt den GitHub Release.');
   console.log(`Actions: https://github.com/Maxihihi/wallmax/actions/workflows/build.yml?query=branch%3A${tag}`);
   console.log(`Release: https://github.com/Maxihihi/wallmax/releases/tag/${tag}`);
 } catch (error) {

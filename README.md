@@ -12,10 +12,10 @@ npm start
 Installer werden auf einem Windows-Runner von GitHub Actions gebaut, nicht lokal auf deinem PC.
 
 - Jeder Push auf `main` baut `wallmax-setup.exe`. Das Artifact findest du im Actions-Lauf und kannst es dort 30 Tage lang herunterladen.
-- `npm run release` übernimmt deine neue Version aus `package.json`, synchronisiert die Versionsfelder in `package-lock.json`, committed und pusht den Versions-Commit sowie den passenden Tag. GitHub Actions baut daraufhin den Installer und veröffentlicht den GitHub Release samt Auto-Update-Dateien.
+- `npm run release` erhöht standardmäßig die Patch-Version, übernimmt die Versionsnummer in `package-lock.json`, committed und pusht alle Projektänderungen sowie den passenden Tag. GitHub Actions baut daraufhin den Installer und veröffentlicht den GitHub Release samt Auto-Update-Dateien. Für einen Minor- oder Major-Sprung kannst du `npm run release -- minor` oder `npm run release -- major` verwenden.
 - Über **Actions → Wallmax Windows Build → Run workflow** kannst du jederzeit einen Installer als Artifact bauen, ohne einen Release zu veröffentlichen.
 
-Vor `npm run release` müssen alle Änderungen außer der Versionsnummer auf `main` gepusht sein. Erhöhe nur die Version in `package.json`; der Befehl aktualisiert `package-lock.json` automatisch. Er erstellt keinen zweiten Tag für dieselbe Version. Die Action verwendet ihr `GITHUB_TOKEN`; ein lokales `.env` mit `GH_TOKEN` ist dafür nicht nötig. Nach erfolgreichem Release kann Wallmax es über „Nach Updates suchen“ finden.
+Führe `npm run release` auf dem aktuellen Branch `main` aus. Der Befehl nimmt alle Änderungen mit, erhöht die Version und stößt den GitHub Actions Release-Build an. `.env`, `node_modules` und `dist` bleiben durch `.gitignore` ausgeschlossen. Nach erfolgreichem Release kann Wallmax es über „Nach Updates suchen“ finden.
 
 ## Discord (fest eingebaut)
 In `src/main/config.js` stehen der Server-Link (`DISCORD_INVITE`) und die Application-ID (`DISCORD_CLIENT_ID`). Nutzer können beides nicht ändern. Solange die ID leer ist, bleibt der Discord-Status aus.

@@ -73,7 +73,7 @@ Alle festen Werte stehen in `config.json` im Hauptordner:
 - `discordLargeImage` (`wallmax_logo`), `discordSmallPlay`, `discordSmallPause` (leer lassen, wenn du die Bilder nicht hochlädst)
 - `defaultAdminId` (1479924807167508661), `legalContact`
 
-Veröffentlichen wie bisher: Version in `package.json` erhöhen, dann `npm run release`.
+Veröffentlichen: `npm run release`. Der Befehl erhöht standardmäßig die Patch-Version, übernimmt alle Projektänderungen, pusht Commit und Tag und startet dadurch den GitHub Actions Release-Build. Für eine Minor- oder Major-Version: `npm run release -- minor` beziehungsweise `npm run release -- major`.
 
 ## Anmeldearten und Konten (neu)
 Neben Discord gibt es jetzt **Konten mit Benutzername und Passwort**. Beides läuft über denselben Worker, du musst nichts Neues anlegen.
