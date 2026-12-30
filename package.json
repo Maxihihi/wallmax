@@ -1,7 +1,7 @@
 {
   "name": "wallmax",
   "productName": "Wallmax",
-  "version": "1.6.5",
+  "version": "1.6.6",
   "description": "Wallmax - Live-Wallpaper für Windows",
   "main": "src/main/main.js",
   "author": "Maxihihi",
@@ -48,7 +48,8 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",
-      "artifactName": "wallmax-setup.exe"
+      "artifactName": "wallmax-setup.exe",
+      "verifyUpdateCodeSignature": false
     },
     "nsis": {
       "oneClick": true,

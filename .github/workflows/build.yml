@@ -31,22 +31,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Create temporary self-signed code-signing certificate
-        shell: pwsh
-        run: |
-          $password = [Guid]::NewGuid().ToString('N')
-          $securePassword = ConvertTo-SecureString $password -AsPlainText -Force
-          $cert = New-SelfSignedCertificate `
-            -Type CodeSigningCert `
-            -Subject "CN=Wallmax (self-signed)" `
-            -CertStoreLocation "Cert:\CurrentUser\My" `
-            -KeyExportPolicy Exportable `
-            -NotAfter (Get-Date).AddYears(2)
-          $pfxPath = Join-Path $env:RUNNER_TEMP "wallmax-signing.pfx"
-          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $securePassword | Out-Null
-          "CSC_LINK=$pfxPath" >> $env:GITHUB_ENV
-          "CSC_KEY_PASSWORD=$password" >> $env:GITHUB_ENV
-
       - name: Check release tag version
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -74,8 +58,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Remove temporary signing certificate
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item (Join-Path $env:RUNNER_TEMP "wallmax-signing.pfx") -Force -ErrorAction SilentlyContinue
