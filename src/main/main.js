@@ -615,6 +615,19 @@ function resetWallpaperWindows() {
   syncWindows();
 }
 
+function reinitializeMonitor(displayId) {
+  const display = screen.getAllDisplays().find((d) => d.id === Number(displayId));
+  if (!display) return { ok: false, error: 'Monitor nicht gefunden.' };
+  if (!itemFor(display.id)) return { ok: false, error: 'Für diesen Monitor ist kein Wallpaper ausgewählt.' };
+  const win = wpWins.get(display.id);
+  if (win && !win.isDestroyed()) win.destroy();
+  wpWins.delete(display.id);
+  attachFailed = false;
+  syncWindows();
+  broadcast('status');
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------------------
 // Wallpaper wechseln, Slideshow, Zeitplan
 // ---------------------------------------------------------------------------
@@ -1457,6 +1470,7 @@ function registerIpc() {
   });
 
   h('wp:apply', (id, displayId) => { applyWallpaper(id, displayId); return true; });
+  h('wp:reinitialize-monitor', (displayId) => reinitializeMonitor(displayId));
   h('ctl:next', () => { nextWallpaper(1); return true; });
   h('ctl:prev', () => { nextWallpaper(-1); return true; });
   h('ctl:pause', () => { togglePause(); return true; });

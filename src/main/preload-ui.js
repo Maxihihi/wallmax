@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('wm', {
   libFav: (id) => inv('lib:fav', id),
   libThumb: (id, dataUrl) => inv('lib:thumb', id, dataUrl),
   apply: (id, displayId) => inv('wp:apply', id, displayId),
+  reinitializeMonitor: (displayId) => inv('wp:reinitialize-monitor', displayId),
   next: () => inv('ctl:next'),
   prev: () => inv('ctl:prev'),
   togglePause: () => inv('ctl:pause'),

@@ -1,7 +1,7 @@
 {
   "name": "wallmax",
   "productName": "Wallmax",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "description": "Wallmax - Live-Wallpaper für Windows",
   "main": "src/main/main.js",
   "author": "Maxihihi",
@@ -25,11 +25,25 @@
     "appId": "de.maxi.wallmax",
     "productName": "Wallmax",
     "npmRebuild": false,
-    "directories": { "output": "dist" },
-    "files": ["src/**/*", "assets/**/*", "package.json", "config.json"],
-    "asarUnpack": ["**/node_modules/koffi/**"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "config.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/koffi/**"
+    ],
     "fileAssociations": [
-      { "ext": "wallmax", "name": "Wallmax Wallpaper", "description": "Wallmax Wallpaper", "role": "Editor" }
+      {
+        "ext": "wallmax",
+        "name": "Wallmax Wallpaper",
+        "description": "Wallmax Wallpaper",
+        "role": "Editor"
+      }
     ],
     "win": {
       "target": "nsis",
@@ -42,7 +56,12 @@
       "deleteAppDataOnUninstall": false
     },
     "publish": [
-      { "provider": "github", "owner": "maxihihi", "repo": "wallmax", "releaseType": "release" }
+      {
+        "provider": "github",
+        "owner": "maxihihi",
+        "repo": "wallmax",
+        "releaseType": "release"
+      }
     ]
   }
 }

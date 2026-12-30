@@ -290,8 +290,9 @@ const UPDATE_TEXT = {
 function pageSettings() {
   const s = S.settings;
   const mons = s.perMonitor ? S.displays.map((d) => `
-    <div class="row"><div class="lbl">${esc(d.label)}</div>
-    <select data-mon="${d.id}"><option value="">Kein Wallpaper</option>${S.library.map((i) => `<option value="${i.id}"${(S.current.monitors[d.id] || S.current.default) === i.id ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></div>`).join('') : '';
+    <div class="row"><div class="lbl">${esc(d.label)}<div class="hint">${(S.current.monitors[d.id] || S.current.default) ? 'Wallpaper zugewiesen' : 'Kein Wallpaper aktiv'}</div></div><div class="ctl">
+    <select data-mon="${d.id}"><option value="">Kein Wallpaper</option>${S.library.map((i) => `<option value="${i.id}"${(S.current.monitors[d.id] || S.current.default) === i.id ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
+    <button class="btn small" data-act="reinitializeMonitor" data-id="${d.id}">Neu initialisieren</button></div></div>`).join('') : '';
   const hk = S.hotkeyErrors.length ? `<div class="row"><div class="lbl" style="color:#ff8a3d">Diese Kürzel konnten nicht registriert werden: ${S.hotkeyErrors.map((k) => ({ next: 'Weiter', prev: 'Zurück', pause: 'Pause', mute: 'Stumm' }[k])).join(', ')}.</div></div>` : '';
   const dStat = { off: 'Aus', connecting: 'Verbindet …', connected: 'Verbunden', error: 'Nicht verbunden (Discord läuft nicht oder die ID stimmt nicht)' }[S.discord];
   let upd = UPDATE_TEXT[S.update.state] || '';
@@ -1817,6 +1818,13 @@ const ACTIONS = {
   mute: () => window.wm.toggleMute(),
   openDiscord: () => window.wm.openDiscord(),
   retryAttach: () => window.wm.retryAttach(),
+  reinitializeMonitor: async (el) => {
+    el.disabled = true;
+    const r = await window.wm.reinitializeMonitor(Number(el.dataset.id));
+    el.disabled = false;
+    if (!r.ok) toast(r.error || 'Monitor konnte nicht initialisiert werden.');
+    else toast('Wallpaper auf dem Monitor wird neu initialisiert.');
+  },
   showLog: () => window.wm.showLog(),
   restart: () => window.wm.restart(),
   diag: async () => {
